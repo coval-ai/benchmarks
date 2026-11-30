@@ -78,15 +78,6 @@ def with_retired_keys(allowed: frozenset[tuple[str, str]]) -> frozenset[tuple[st
     )
 
 
-def all_registered_pairs(models: Sequence[RegisteredModel]) -> frozenset[tuple[str, str]]:
-    """Every pair the registry knows, embargoed or not, plus the retired keys.
-
-    The universe an exclusive org's view is subtracted from. A pair that was never
-    registered cannot be subtracted, so it stays visible.
-    """
-    return frozenset((m.provider, m.model) for m in models) | frozenset(_RETIRED_BOARD_KEYS)
-
-
 def hidden_early_access(
     response: Response,
     authorization: str | None = Header(default=None),
@@ -109,18 +100,9 @@ def hidden_early_access(
             response.headers["Cache-Control"] = PUBLIC_CACHE_CONTROL
         return embargoed
 
-    # Exclusive orgs are resolved first and never widened: nothing may add to a
-    # view whose whole point is what it leaves out.
-    universe = all_registered_pairs(models)
     coval_only = with_retired_keys(
         frozenset((m.provider, m.model) for m in models if m.visibility == "coval")
     )
-    only = clerk.exclusive_pairs(authorization, settings, universe)
-    if only is not None:
-        response.headers[EA_STATUS_HEADER] = "accepted"
-        response.headers["Cache-Control"] = "private, no-store"
-        return universe - with_retired_keys(only - coval_only)
-
     bearer = clerk.allowed_pairs(authorization, settings, embargoed)
     if bearer is None:
         response.headers[EA_STATUS_HEADER] = "unknown"
