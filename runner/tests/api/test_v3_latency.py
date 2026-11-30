@@ -106,6 +106,20 @@ async def test_latency_is_percentiles_per_model_and_metric(
     assert (down["p50"], down["sample_count"], down["failed_count"]) == (None, 0, 1)
 
 
+async def test_an_uncollected_model_with_only_failures_has_no_latency_rows(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    stt, tts = _seed(postgresql)
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute("UPDATE benchmarks_v2.models SET collected = false")
+
+    measured = (await client.get("/v3/stt/latency")).json()["latency"]
+    down = (await client.get("/v3/tts/latency")).json()["latency"]
+
+    assert {(row["model_id"], row["failed_count"]) for row in measured} == {(stt, 1)}
+    assert down == []
+
+
 def _sweep(conn: Any, model_id: int, timings: list[dict[str, float]], completed: bool) -> None:
     sweep_id = conn.execute(
         "INSERT INTO benchmarks_v2.sweeps"

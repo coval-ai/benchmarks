@@ -66,14 +66,14 @@ async def get_latency(
     metric: MetricLiteral | None = Query(default=None),
     window: WindowLiteral = Query(default="24h"),
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
+    models: dict[int, RegisteredModel] = Depends(get_models_by_id),
     sees: Sees = Depends(visible),
 ) -> LatencyResponse:
-    """One row per model and metric: percentiles over the probes that succeeded in the window.
+    """One row per model and metric: percentiles over the window's successful probes.
 
-    ``sample_count`` and ``failed_count`` together are the model's availability. Only
-    failures on the provider's side count. A probe that failed because of our key, our
-    credit or our rate limit is in neither. ``failed_count`` is the model's, so it is the
-    same on each of a model's rows and adding it up across them counts it twice.
+    ``failed_count`` counts provider-side failures only and is per model, so it repeats
+    on each of the model's rows. A model with only failures has rows with no percentiles,
+    unless it isn't collected: then it has none.
     """
     try:
         stats, failures = await fetch_latency(
@@ -115,7 +115,8 @@ async def get_latency(
 
     measured = {row["model_id"] for row in stats}
     for row in failures:
-        if row["model_id"] in measured:
+        model = models.get(row["model_id"])
+        if row["model_id"] in measured or model is None or not model.collected:
             continue
         for code in _METRICS.get(row["modality"], ()):
             if wanted(row, code):
