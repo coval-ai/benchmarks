@@ -49,6 +49,7 @@ from coval_bench.api.routers import (
     admin_health,
     admin_models,
     admin_pricing,
+    admin_runs,
     aggregates,
     arena,
     health,
@@ -257,6 +258,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_health.router, prefix="/v1")
     app.include_router(admin_models.router, prefix="/v1")
     app.include_router(admin_pricing.router, prefix="/v1")
+    app.include_router(admin_runs.router, prefix="/v1")
     app.include_router(v3_companies.router, prefix=v3.PREFIX)
     app.include_router(v3_latency.router, prefix=v3.MODALITY_PREFIX, responses=v3.NO_MODALITY)
     app.include_router(v3_metrics.router, prefix=v3.PREFIX)

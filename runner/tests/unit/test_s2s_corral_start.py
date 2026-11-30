@@ -1,0 +1,196 @@
+# Copyright 2026 The Coval Benchmarks Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""Reading a test set's run plan, and starting the Corral job with its arguments."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+import pytest
+
+from coval_bench.s2s.corral_start import CorralStartError, corral_args, start_corral
+from coval_bench.s2s.run_plan import run_plan
+
+_JOB = "projects/p/locations/r/jobs/harness"
+_MAP = {
+    "desk": {
+        "v1": {
+            "agents": {
+                "acme/talk-2": {"id": "a1", "provider": "acme", "registry_model": "talk"},
+                "acme/talk-3": {"id": "a2", "provider": "acme", "registry_model": "talk-3"},
+            },
+            "personas": {"quiet": {"id": "p1"}, "noisy": {"id": "p2"}},
+            "metric_ids": {"judge": "m1", "latency": "m2"},
+            "test_case_ids": {"refund": "t1", "upgrade": "t2"},
+        },
+        "v2": {"system_prompt_uri": "gs://b/prompt.txt", "tools_uri": "gs://b/tools.json"},
+        "v3": {"agents": {"acme/holder": {"provider": "acme", "registry_model": "holder"}}},
+    }
+}
+
+
+class _Credentials:
+    token = "fake"  # noqa: S105
+
+    def refresh(self, request: Any) -> None:
+        return None
+
+
+@pytest.fixture(autouse=True)
+def _credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("google.auth.default", lambda scopes: (_Credentials(), "p"))
+
+
+def test_a_plan_lists_what_the_test_set_has() -> None:
+    plan = run_plan(_MAP, "desk.v1")
+    assert plan is not None
+    assert plan.personas == ("quiet", "noisy")
+    assert plan.metrics == ("judge", "latency")
+    assert plan.test_cases == ("refund", "upgrade")
+    assert plan.prompt_holder is None
+    assert not plan.has_prompt_file
+
+
+def test_a_plan_knows_a_test_set_with_its_own_prompt_file() -> None:
+    plan = run_plan(_MAP, "desk.v2")
+    assert plan is not None
+    assert plan.has_prompt_file
+    assert plan.prompt_holder is None
+
+
+def test_a_test_sets_only_agent_holds_its_prompt() -> None:
+    plan = run_plan(_MAP, "desk.v3")
+    assert plan is not None
+    assert plan.prompt_holder == "acme/holder"
+
+
+@pytest.mark.parametrize("test_set", ["desk.v9", "other.v1", "desk", "", "."])
+def test_an_unknown_test_set_has_no_plan(test_set: str) -> None:
+    assert run_plan(_MAP, test_set) is None
+
+
+def test_a_malformed_entry_is_an_error() -> None:
+    with pytest.raises(ValueError, match="desk.v1 is malformed"):
+        run_plan({"desk": {"v1": {"agents": {"acme/talk-2": {}}}}}, "desk.v1")
+
+
+def test_a_registry_model_has_the_agent_that_names_it() -> None:
+    plan = run_plan(_MAP, "desk.v1")
+    assert plan is not None
+    assert plan.agent_for("acme", "talk") == "acme/talk-2"
+    assert plan.agent_for("acme", "talk-3") == "acme/talk-3"
+
+
+def test_another_provider_or_model_has_no_agent() -> None:
+    plan = run_plan(_MAP, "desk.v1")
+    assert plan is not None
+    assert plan.agent_for("other", "talk") is None
+    assert plan.agent_for("acme", "talk-2") is None
+    assert plan.agent_for("acme", "new-1") is None
+
+
+def test_an_agent_without_a_provider_is_no_ones() -> None:
+    plan = run_plan({"desk": {"v1": {"agents": {"talk": {"registry_model": "talk"}}}}}, "desk.v1")
+    assert plan is not None
+    assert plan.agent_for("acme", "talk") is None
+
+
+def test_args_default_to_every_persona_and_name_nothing_else() -> None:
+    assert corral_args(model="acme/talk-2", test_set="desk.v1") == [
+        "benchmark",
+        "--assets",
+        "desk.v1",
+        "--s2s",
+        "acme/talk-2",
+        "--personas",
+        "all",
+    ]
+
+
+def test_args_carry_what_was_named() -> None:
+    args = corral_args(
+        model="acme/new-1",
+        test_set="desk.v1",
+        personas=["quiet", "noisy"],
+        metrics=["judge"],
+        test_cases=["refund"],
+        prompt_from="acme/talk-2",
+    )
+    assert args == [
+        "benchmark",
+        "--assets",
+        "desk.v1",
+        "--s2s",
+        "acme/new-1",
+        "--prompt-from",
+        "acme/talk-2",
+        "--personas",
+        "quiet,noisy",
+        "--metrics",
+        "judge",
+        "--test-cases",
+        "refund",
+    ]
+
+
+def test_starting_sends_the_arguments_and_returns_the_execution(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent: list[tuple[str, Any]] = []
+
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        sent.append((url, kwargs["json"]))
+        body = {"name": "op", "metadata": {"name": f"{_JOB}/executions/harness-abc12"}}
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _post)
+    args = ["benchmark", "--s2s", "acme/talk-2"]
+    assert start_corral(_JOB, args) == "harness-abc12"
+    assert sent == [
+        (
+            f"https://run.googleapis.com/v2/{_JOB}:run",
+            {"overrides": {"containerOverrides": [{"args": args}]}},
+        )
+    ]
+
+
+def test_an_answer_without_an_execution_names_the_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        body = {"name": "projects/p/locations/r/operations/op-1"}
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _post)
+    assert start_corral(_JOB, ["benchmark"]) == "op-1"
+
+
+@pytest.mark.parametrize("content", [b"", b"not json", b"[]"])
+def test_an_accepted_start_with_an_unreadable_answer_is_still_started(
+    monkeypatch: pytest.MonkeyPatch, content: bytes
+) -> None:
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        return httpx.Response(200, content=content, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _post)
+    assert start_corral(_JOB, ["benchmark"]) == ""
+
+
+def test_a_refused_start_raises_with_the_status(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        return httpx.Response(403, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _post)
+    with pytest.raises(CorralStartError, match="HTTP 403"):
+        start_corral(_JOB, ["benchmark"])
+
+
+def test_an_unreachable_cloud_run_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        raise httpx.ConnectError("down")
+
+    monkeypatch.setattr(httpx, "post", _post)
+    with pytest.raises(CorralStartError, match="could not be reached"):
+        start_corral(_JOB, ["benchmark"])

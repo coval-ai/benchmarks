@@ -337,6 +337,7 @@ class Settings(BaseSettings):
     s2s_samples_bucket: str = ""
     alerts_topic: str = ""
     s2s_sync_job: str = ""
+    corral_job: str = ""
     listed_models_uri: str = ""
 
     # --- Analytics ---
