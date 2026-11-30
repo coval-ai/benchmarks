@@ -27,6 +27,7 @@ _MAP = {
             "personas": {"quiet": {"id": "p1"}, "noisy": {"id": "p2"}},
             "metric_ids": {"judge": "m1", "latency": "m2"},
             "test_case_ids": {"refund": "t1", "upgrade": "t2"},
+            "prompt_from": "acme/base-1",
         },
         "v2": {
             "personas": {"quiet": {"id": "p1"}},
@@ -46,11 +47,7 @@ def _admin_headers() -> dict[str, str]:
 def started(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
     starts: list[tuple[str, list[str]]] = []
     app.state.settings = app.state.settings.model_copy(
-        update={
-            "corral_job": _JOB,
-            "s2s_scenario_map_uri": "gs://maps/map.json",
-            "corral_prompt_from": "acme/base-1",
-        }
+        update={"corral_job": _JOB, "s2s_scenario_map_uri": "gs://maps/map.json"}
     )
 
     def _start(job: str, args: list[str]) -> str:
@@ -62,10 +59,13 @@ def started(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, li
     return starts
 
 
-async def _model(client: AsyncClient, model: str = "talk", modality: str = "S2S") -> int:
+async def _model(
+    client: AsyncClient, model: str = "talk", modality: str = "S2S", **fields: Any
+) -> int:
     body: dict[str, Any] = {"modality": modality, "provider": "acme", "model": model}
     if modality == "S2S":
         body["architecture"] = "speech-to-speech"
+    body.update(fields)
     response = await client.post("/v1/admin/models", json=body, headers=_admin_headers())
     assert response.status_code == 201, response.text
     created: int = response.json()["id"]
@@ -130,7 +130,7 @@ async def test_a_run_can_name_personas_metrics_and_test_cases(
     ]
 
 
-async def test_a_model_without_an_agent_borrows_the_configured_prompt(
+async def test_a_model_without_an_agent_borrows_the_test_sets_prompt(
     client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:
     response = await _start_run(client, model_id=await _model(client, "new-1"), test_set="desk.v1")
@@ -147,13 +147,53 @@ async def test_a_test_set_with_its_own_prompt_file_borrows_none(
     assert "--prompt-from" not in started[0][1]
 
 
+@pytest.mark.parametrize("prompt_from", [None, "acme/gone"])
 async def test_no_prompt_to_borrow_is_refused(
-    client: AsyncClient, app: FastAPI, started: list[tuple[str, list[str]]]
+    client: AsyncClient,
+    started: list[tuple[str, list[str]]],
+    monkeypatch: pytest.MonkeyPatch,
+    prompt_from: str | None,
 ) -> None:
-    app.state.settings = app.state.settings.model_copy(update={"corral_prompt_from": "acme/gone"})
+    test_set = {**_MAP["desk"]["v1"], "prompt_from": prompt_from}
+    monkeypatch.setattr(admin_runs, "read_scenario_map", lambda uri: {"desk": {"v1": test_set}})
     response = await _start_run(client, model_id=await _model(client, "new-1"), test_set="desk.v1")
     assert response.status_code == 422
     assert response.json()["detail"] == "desk.v1 has no prompt for acme/new-1"
+    assert started == []
+
+
+async def test_a_model_named_like_another_models_agent_is_refused(
+    client: AsyncClient, started: list[tuple[str, list[str]]]
+) -> None:
+    response = await _start_run(client, model_id=await _model(client, "talk-2"), test_set="desk.v1")
+    assert response.status_code == 422
+    assert response.json()["detail"] == "acme/talk-2 is another model's agent on desk.v1"
+    assert started == []
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"architecture": "cascaded"},
+        {"architecture": "speech-to-speech", "orchestration": "platform"},
+    ],
+)
+async def test_only_a_speech_to_speech_model_on_the_harness_starts(
+    client: AsyncClient, started: list[tuple[str, list[str]]], fields: dict[str, str]
+) -> None:
+    response = await _start_run(client, model_id=await _model(client, **fields), test_set="desk.v1")
+    assert response.status_code == 422
+    assert started == []
+
+
+@pytest.mark.parametrize("field", ["personas", "metrics", "test_cases"])
+async def test_a_name_given_twice_is_refused(
+    client: AsyncClient, started: list[tuple[str, list[str]]], field: str
+) -> None:
+    names = {"personas": "quiet", "metrics": "judge", "test_cases": "refund"}
+    body = {"model_id": await _model(client), "test_set": "desk.v1", field: [names[field]] * 2}
+    response = await _start_run(client, **body)
+    assert response.status_code == 422
     assert started == []
 
 
@@ -235,6 +275,33 @@ async def test_an_unreadable_scenario_map_is_unavailable(
     response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
     assert response.status_code == 503
     assert response.json()["detail"] == "the scenario map is unavailable"
+    assert started == []
+
+
+async def test_a_scenario_map_read_that_hangs_is_unavailable(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(admin_runs, "_MAP_TIMEOUT_S", 0.01)
+
+    def _hang(uri: str) -> object:
+        time.sleep(0.2)
+        return _MAP
+
+    monkeypatch.setattr(admin_runs, "read_scenario_map", _hang)
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
+    assert response.status_code == 503
+    assert started == []
+
+
+async def test_a_dropped_scenario_map_read_is_unavailable(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _drop(uri: str) -> object:
+        raise ConnectionError("reset")
+
+    monkeypatch.setattr(admin_runs, "read_scenario_map", _drop)
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
+    assert response.status_code == 503
     assert started == []
 
 

@@ -27,6 +27,7 @@ from coval_bench.api.internal import never_shared
 from coval_bench.config import Settings
 from coval_bench.db.registry_store import RegistryStore
 from coval_bench.registries import Benchmark
+from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.s2s.corral_start import CorralStartError, corral_args, start_corral
 from coval_bench.s2s.run_plan import JUDGE, RunPlan, run_plan
 from coval_bench.s2s.scenario_map import read_scenario_map
@@ -36,6 +37,7 @@ logger = structlog.get_logger("coval_bench.api.admin_runs")
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_coval_admin)])
 
 _START_TIMEOUT_S = 15.0
+_MAP_TIMEOUT_S = 10.0
 
 
 class AdminRunCreate(BaseModel):
@@ -63,27 +65,37 @@ class AdminRunOut(BaseModel):
 
 
 def _known(noun: str, asked: Sequence[str] | None, listed: Sequence[str], test_set: str) -> None:
+    if asked is not None and len(set(asked)) != len(asked):
+        raise HTTPException(422, f"a {noun} is named more than once")
     missing = [name for name in asked or () if name not in listed]
     if missing:
         have = ", ".join(listed) or "none"
         raise HTTPException(422, f"{test_set} has no {noun} {', '.join(missing)}; it has {have}")
 
 
-def _prompt_from(plan: RunPlan, model: str, settings: Settings) -> str | None:
-    """Whose prompt the model borrows on this test set; None when it needs no one's."""
-    if plan.has_prompt_file or model in plan.agents:
-        return None
-    borrowed = settings.corral_prompt_from.strip()
-    if borrowed not in plan.agents:
-        raise HTTPException(422, f"{plan.test_set} has no prompt for {model}")
-    return borrowed
+def _corral_model(plan: RunPlan, provider: str, model: str) -> tuple[str, str | None]:
+    """The name Corral runs the model under, and whose prompt it borrows when it has none."""
+    own = plan.agent_for(provider, model)
+    if own is not None:
+        return own, None
+    name = f"{provider}/{model}"
+    if name in plan.agents:
+        raise HTTPException(422, f"{name} is another model's agent on {plan.test_set}")
+    if plan.has_prompt_file:
+        return name, None
+    if plan.prompt_from not in plan.agents:
+        raise HTTPException(422, f"{plan.test_set} has no prompt for {name}")
+    return name, plan.prompt_from
 
 
 async def _plan(test_set: str, settings: Settings) -> RunPlan:
     try:
-        raw = await asyncio.to_thread(read_scenario_map, settings.s2s_scenario_map_uri.strip())
+        raw = await asyncio.wait_for(
+            asyncio.to_thread(read_scenario_map, settings.s2s_scenario_map_uri.strip()),
+            timeout=_MAP_TIMEOUT_S,
+        )
         plan = run_plan(raw, test_set)
-    except (ValueError, RuntimeError, GoogleAPIError, GoogleAuthError) as exc:
+    except (ValueError, RuntimeError, OSError, GoogleAPIError, GoogleAuthError) as exc:
         logger.warning("admin_run_scenario_map_unavailable", error=type(exc).__name__)
         raise HTTPException(503, "the scenario map is unavailable") from exc
     if plan is None:
@@ -107,20 +119,25 @@ async def start_admin_run(
     record = await RegistryStore(pool).get_model(body.model_id)
     if record is None or record.modality is not Benchmark.S2S:
         raise HTTPException(404, "no such S2S model")
+    if (
+        record.architecture is not Architecture.SPEECH_TO_SPEECH
+        or record.orchestration is Orchestration.PLATFORM
+    ):
+        raise HTTPException(422, "only a speech-to-speech model on the harness can be started")
     plan = await _plan(body.test_set, settings)
     _known("persona", body.personas, plan.personas, plan.test_set)
     _known("metric", body.metrics, plan.metrics, plan.test_set)
     _known("test case", body.test_cases, plan.test_cases, plan.test_set)
     if body.metrics is not None and JUDGE in plan.metrics and JUDGE not in body.metrics:
         raise HTTPException(422, f"{plan.test_set} runs are only stored with its {JUDGE} metric")
-    model = plan.corral_model(record.provider, record.model)
+    model, prompt_from = _corral_model(plan, record.provider, record.model)
     args = corral_args(
         model=model,
         test_set=plan.test_set,
         personas=body.personas,
         metrics=body.metrics,
         test_cases=body.test_cases,
-        prompt_from=_prompt_from(plan, model, settings),
+        prompt_from=prompt_from,
     )
     try:
         execution = await asyncio.wait_for(

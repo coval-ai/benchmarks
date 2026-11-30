@@ -24,6 +24,7 @@ _MAP = {
             "personas": {"quiet": {"id": "p1"}, "noisy": {"id": "p2"}},
             "metric_ids": {"judge": "m1", "latency": "m2"},
             "test_case_ids": {"refund": "t1", "upgrade": "t2"},
+            "prompt_from": "acme/talk-3",
         },
         "v2": {"system_prompt_uri": "gs://b/prompt.txt", "tools_uri": "gs://b/tools.json"},
     }
@@ -48,6 +49,7 @@ def test_a_plan_lists_what_the_test_set_has() -> None:
     assert plan.personas == ("quiet", "noisy")
     assert plan.metrics == ("judge", "latency")
     assert plan.test_cases == ("refund", "upgrade")
+    assert plan.prompt_from == "acme/talk-3"
     assert not plan.has_prompt_file
 
 
@@ -55,6 +57,7 @@ def test_a_plan_knows_a_test_set_with_its_own_prompt_file() -> None:
     plan = run_plan(_MAP, "desk.v2")
     assert plan is not None
     assert plan.has_prompt_file
+    assert plan.prompt_from is None
 
 
 @pytest.mark.parametrize("test_set", ["desk.v9", "other.v1", "desk", "", "."])
@@ -67,18 +70,25 @@ def test_a_malformed_entry_is_an_error() -> None:
         run_plan({"desk": {"v1": {"agents": {"acme/talk-2": {}}}}}, "desk.v1")
 
 
-def test_a_registry_model_runs_under_its_agents_name() -> None:
+def test_a_registry_model_has_the_agent_that_names_it() -> None:
     plan = run_plan(_MAP, "desk.v1")
     assert plan is not None
-    assert plan.corral_model("acme", "talk") == "acme/talk-2"
-    assert plan.corral_model("acme", "talk-3") == "acme/talk-3"
+    assert plan.agent_for("acme", "talk") == "acme/talk-2"
+    assert plan.agent_for("acme", "talk-3") == "acme/talk-3"
 
 
-def test_a_model_without_an_agent_runs_under_its_own_name() -> None:
+def test_another_provider_or_model_has_no_agent() -> None:
     plan = run_plan(_MAP, "desk.v1")
     assert plan is not None
-    assert plan.corral_model("other", "talk") == "other/talk"
-    assert plan.corral_model("acme", "new-1") == "acme/new-1"
+    assert plan.agent_for("other", "talk") is None
+    assert plan.agent_for("acme", "talk-2") is None
+    assert plan.agent_for("acme", "new-1") is None
+
+
+def test_an_agent_without_a_provider_is_no_ones() -> None:
+    plan = run_plan({"desk": {"v1": {"agents": {"talk": {"registry_model": "talk"}}}}}, "desk.v1")
+    assert plan is not None
+    assert plan.agent_for("acme", "talk") is None
 
 
 def test_args_default_to_every_persona_and_name_nothing_else() -> None:
@@ -140,9 +150,23 @@ def test_starting_sends_the_arguments_and_returns_the_execution(
     ]
 
 
-def test_an_answer_without_an_execution_is_an_empty_name(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_answer_without_an_execution_names_the_operation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def _post(url: str, **kwargs: Any) -> httpx.Response:
-        return httpx.Response(200, json={"name": "op"}, request=httpx.Request("POST", url))
+        body = {"name": "projects/p/locations/r/operations/op-1"}
+        return httpx.Response(200, json=body, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _post)
+    assert start_corral(_JOB, ["benchmark"]) == "op-1"
+
+
+@pytest.mark.parametrize("content", [b"", b"not json", b"[]"])
+def test_an_accepted_start_with_an_unreadable_answer_is_still_started(
+    monkeypatch: pytest.MonkeyPatch, content: bytes
+) -> None:
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        return httpx.Response(200, content=content, request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx, "post", _post)
     assert start_corral(_JOB, ["benchmark"]) == ""

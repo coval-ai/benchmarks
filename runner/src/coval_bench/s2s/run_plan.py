@@ -24,6 +24,7 @@ class _TestSet(BaseModel, frozen=True):
     test_case_ids: dict[str, object] = {}
     system_prompt_uri: str | None = None
     tools_uri: str | None = None
+    prompt_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -36,13 +37,14 @@ class RunPlan:
     metrics: tuple[str, ...]
     test_cases: tuple[str, ...]
     has_prompt_file: bool
+    prompt_from: str | None
 
-    def corral_model(self, provider: str, model: str) -> str:
-        """The name Corral runs a registry model under: its agent's here, else its own."""
+    def agent_for(self, provider: str, model: str) -> str | None:
+        """The name of this registry model's own agent on the test set, if it has one."""
         for name, (agent_provider, registry_model) in self.agents.items():
-            if registry_model == model and agent_provider in (None, provider):
+            if (agent_provider, registry_model) == (provider, model):
                 return name
-        return f"{provider}/{model}"
+        return None
 
 
 def run_plan(raw: object, test_set: str) -> RunPlan | None:
@@ -65,4 +67,5 @@ def run_plan(raw: object, test_set: str) -> RunPlan | None:
         metrics=tuple(parsed.metric_ids),
         test_cases=tuple(parsed.test_case_ids),
         has_prompt_file=bool(parsed.system_prompt_uri and parsed.tools_uri),
+        prompt_from=parsed.prompt_from,
     )

@@ -56,7 +56,6 @@ def start_corral(job: str, args: Sequence[str]) -> str:
             timeout=START_TIMEOUT_S,
         )
         response.raise_for_status()
-        operation = response.json()
     except httpx.HTTPStatusError as exc:
         logger.warning("corral_start_refused", job=job, status=exc.response.status_code)
         raise CorralStartError(
@@ -65,8 +64,19 @@ def start_corral(job: str, args: Sequence[str]) -> str:
     except Exception as exc:
         logger.warning("corral_start_failed", job=job, error=type(exc).__name__)
         raise CorralStartError("Cloud Run could not be reached to start the run") from exc
-    metadata = operation.get("metadata") if isinstance(operation, dict) else None
-    name = metadata.get("name") if isinstance(metadata, dict) else None
-    execution = str(name).rsplit("/", 1)[-1] if name else ""
+    execution = _started(response)
     logger.info("corral_started", job=job, execution=execution)
     return execution
+
+
+def _started(response: httpx.Response) -> str:
+    """The execution's name from an accepted start, else the operation's, else empty."""
+    try:
+        operation = response.json()
+    except ValueError:
+        return ""
+    if not isinstance(operation, dict):
+        return ""
+    metadata = operation.get("metadata")
+    name = (metadata.get("name") if isinstance(metadata, dict) else None) or operation.get("name")
+    return str(name).rsplit("/", 1)[-1] if name else ""

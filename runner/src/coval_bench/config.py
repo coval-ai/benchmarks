@@ -338,7 +338,6 @@ class Settings(BaseSettings):
     alerts_topic: str = ""
     s2s_sync_job: str = ""
     corral_job: str = ""
-    corral_prompt_from: str = ""
     listed_models_uri: str = ""
 
     # --- Analytics ---
