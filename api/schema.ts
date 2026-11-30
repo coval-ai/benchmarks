@@ -642,6 +642,11 @@ export interface paths {
          *     ``failed_count`` counts provider-side failures only and is per model, so it repeats
          *     on each of the model's rows. A model with only failures has rows with no percentiles,
          *     unless it isn't collected: then it has none.
+         *
+         *     TTS has two more metrics, the parts of TTFA: ``TTFALeadingSilence`` is the silence at
+         *     the start of the audio and ``TTFARoundtrip`` is the rest. They cover only the probes
+         *     that measured the silence, so their ``sample_count`` can be below TTFA's, and a model
+         *     with none has no rows for them.
          */
         get: operations["get_latency_v3__modality__latency_get"];
         put?: never;
@@ -767,10 +772,10 @@ export interface paths {
          * Update
          * @description Change who sees a metric, whether it is collected, or both. Coval staff only.
          *
-         *     ``visibility`` takes effect on the next request. A ``collected`` change starts the
-         *     S2S sync, which sets the daily workflow-bank templates' metrics; nothing else reads
-         *     the flag yet. The daily datasets' anchor metric cannot be turned off: the fetch writes
-         *     nothing for a run without it.
+         *     ``visibility`` takes effect on the next request. A ``collected`` change is refused
+         *     on a retired metric and on one turned on while the metric it depends on is off. A
+         *     change to an S2S metric starts the S2S sync. The daily datasets' anchor metric cannot
+         *     be turned off: the fetch writes nothing for a run without it.
          */
         patch: operations["update_v3_metrics__code__patch"];
         trace?: never;
@@ -1685,7 +1690,7 @@ export interface components {
         };
         /**
          * LatencyOut
-         * @description One model's latency on one metric over a time range.
+         * @description One model's latency on one metric over a time range. TTS adds the two parts of TTFA.
          */
         LatencyOut: {
             /** Model Id */
@@ -1694,11 +1699,6 @@ export interface components {
             provider: string;
             /** Model */
             model: string;
-            /**
-             * Metric
-             * @enum {string}
-             */
-            metric: "TTFT" | "TTFS" | "TTFA";
             /**
              * Unit
              * @default milliseconds
@@ -1723,6 +1723,11 @@ export interface components {
             mean?: number | null;
             /** Sample Count */
             sample_count: number;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "TTFT" | "TTFS" | "TTFA" | "TTFARoundtrip" | "TTFALeadingSilence";
             /** Failed Count */
             failed_count: number;
         };
@@ -1830,7 +1835,7 @@ export interface components {
         Licensing: "proprietary" | "open-weight";
         /**
          * MetricOut
-         * @description A metric on ``/v3``. ``collected`` is null unless coval staff ask.
+         * @description A metric on ``/v3``. Everything after ``visibility`` is null unless coval staff ask.
          */
         MetricOut: {
             /** Code */
@@ -1844,6 +1849,10 @@ export interface components {
             visibility: "public" | "partner" | "coval";
             /** Collected */
             collected?: boolean | null;
+            /** Depends On */
+            depends_on?: string | null;
+            /** Retired */
+            retired?: boolean | null;
         };
         /**
          * MetricPatch
@@ -2673,11 +2682,6 @@ export interface components {
             /** Model */
             model: string;
             /**
-             * Metric
-             * @enum {string}
-             */
-            metric: "TTFT" | "TTFS" | "TTFA";
-            /**
              * Unit
              * @default milliseconds
              * @constant
@@ -2701,6 +2705,11 @@ export interface components {
             mean?: number | null;
             /** Sample Count */
             sample_count: number;
+            /**
+             * Metric
+             * @enum {string}
+             */
+            metric: "TTFT" | "TTFS" | "TTFA";
         };
         /**
          * SweepLatencyResponse
@@ -4259,7 +4268,7 @@ export interface operations {
     get_latency_v3__modality__latency_get: {
         parameters: {
             query?: {
-                metric?: ("TTFT" | "TTFS" | "TTFA") | null;
+                metric?: ("TTFT" | "TTFS" | "TTFA" | "TTFARoundtrip" | "TTFALeadingSilence") | null;
                 window?: "24h" | "7d" | "30d";
             };
             header?: {
