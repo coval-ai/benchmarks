@@ -748,13 +748,10 @@ class AdminRateCreate(BaseModel):
     notes: str | None = None
 
 
-class SweepLatencyOut(BaseModel):
-    """One model's latency on one metric across its quality sweep."""
-
+class _LatencyStats(BaseModel):
     model_id: int
     provider: str
     model: str
-    metric: Literal["TTFT", "TTFS", "TTFA"]
     unit: Literal["milliseconds"] = "milliseconds"
     min: float | None = None
     p25: float | None = None
@@ -767,15 +764,22 @@ class SweepLatencyOut(BaseModel):
     sample_count: int
 
 
+class SweepLatencyOut(_LatencyStats):
+    """One model's latency on one metric across its quality sweep."""
+
+    metric: Literal["TTFT", "TTFS", "TTFA"]
+
+
 class SweepLatencyResponse(BaseModel):
     """Response schema for GET /v3/{modality}/latency/sweep."""
 
     latency: list[SweepLatencyOut]
 
 
-class LatencyOut(SweepLatencyOut):
-    """One model's latency on one metric over a time range."""
+class LatencyOut(_LatencyStats):
+    """One model's latency on one metric over a time range. TTS adds the two parts of TTFA."""
 
+    metric: Literal["TTFT", "TTFS", "TTFA", "TTFARoundtrip", "TTFALeadingSilence"]
     failed_count: int
 
 

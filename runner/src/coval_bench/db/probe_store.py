@@ -24,6 +24,7 @@ class ProbeResult:
     ttft_ms: float | None = None
     ttfs_ms: float | None = None
     ttfa_ms: float | None = None
+    ttfa_leading_silence_ms: float | None = None
     error: str | None = None
     failure_origin: Literal["provider", "runner"] | None = None
     status_code: int | None = None
@@ -36,11 +37,12 @@ class ProbeResult:
 _INSERT = """
     INSERT INTO benchmarks_v2.probe_results
       (model_id, voice, scheduled_at, sent_at,
-       ttft_ms, ttfs_ms, ttfa_ms, status, error, failure_origin, status_code)
+       ttft_ms, ttfs_ms, ttfa_ms, ttfa_leading_silence_ms,
+       status, error, failure_origin, status_code)
     VALUES
       (%(model_id)s, %(voice)s, %(scheduled_at)s, %(sent_at)s,
-       %(ttft_ms)s, %(ttfs_ms)s, %(ttfa_ms)s, %(status)s,
-       %(error)s, %(failure_origin)s, %(status_code)s)
+       %(ttft_ms)s, %(ttfs_ms)s, %(ttfa_ms)s, %(ttfa_leading_silence_ms)s,
+       %(status)s, %(error)s, %(failure_origin)s, %(status_code)s)
     ON CONFLICT (model_id, scheduled_at) DO NOTHING
     RETURNING id
 """
@@ -100,7 +102,9 @@ _LATENCY = """
     FROM benchmarks_v2.probe_results p
     JOIN benchmarks_v2.models m ON m.id = p.model_id
     CROSS JOIN LATERAL (
-        VALUES ('TTFT', p.ttft_ms), ('TTFS', p.ttfs_ms), ('TTFA', p.ttfa_ms)
+        VALUES ('TTFT', p.ttft_ms), ('TTFS', p.ttfs_ms), ('TTFA', p.ttfa_ms),
+               ('TTFARoundtrip', p.ttfa_roundtrip_ms),
+               ('TTFALeadingSilence', p.ttfa_leading_silence_ms)
     ) AS v(metric, value)
     WHERE p.status = 'succeeded' AND v.value IS NOT NULL AND p.scheduled_at >= %(since)s
     GROUP BY m.id, v.metric
