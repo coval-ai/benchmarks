@@ -1,2 +1,2 @@
 source: coval-ai/benchmarks scripts/generate_types.sh
-sha256: 4248d7a5e50363ff769499ea5b3a88f007222c3889de060ba558c473ca651e8d
+sha256: b7fb0b9bd38a1ff8c6cb789b2a0da2aeb83f6e571a4f28abced7214fdbd79d4c

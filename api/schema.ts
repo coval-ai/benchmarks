@@ -637,12 +637,11 @@ export interface paths {
         };
         /**
          * Get Latency
-         * @description One row per model and metric: percentiles over the probes that succeeded in the window.
+         * @description One row per model and metric: percentiles over the window's successful probes.
          *
-         *     ``sample_count`` and ``failed_count`` together are the model's availability. Only
-         *     failures on the provider's side count. A probe that failed because of our key, our
-         *     credit or our rate limit is in neither. ``failed_count`` is the model's, so it is the
-         *     same on each of a model's rows and adding it up across them counts it twice.
+         *     ``failed_count`` counts provider-side failures only and is per model, so it repeats
+         *     on each of the model's rows. A model with only failures has rows with no percentiles,
+         *     unless it isn't collected: then it has none.
          */
         get: operations["get_latency_v3__modality__latency_get"];
         put?: never;
