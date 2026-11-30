@@ -10,7 +10,14 @@ from typing import Any
 import httpx
 import pytest
 
-from coval_bench.s2s.corral_start import CorralStartError, corral_args, start_corral
+from coval_bench.s2s import corral_start
+from coval_bench.s2s.corral_start import (
+    CorralStartError,
+    corral_args,
+    corral_models,
+    running_execution,
+    start_corral,
+)
 from coval_bench.s2s.run_plan import run_plan
 
 _JOB = "projects/p/locations/r/jobs/harness"
@@ -41,6 +48,7 @@ class _Credentials:
 @pytest.fixture(autouse=True)
 def _credentials(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("google.auth.default", lambda scopes: (_Credentials(), "p"))
+    corral_start._catalog.clear()
 
 
 def test_a_plan_lists_what_the_test_set_has() -> None:
@@ -194,3 +202,112 @@ def test_an_unreachable_cloud_run_raises(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(httpx, "post", _post)
     with pytest.raises(CorralStartError, match="could not be reached"):
         start_corral(_JOB, ["benchmark"])
+
+
+def test_a_start_that_times_out_may_have_started(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    monkeypatch.setattr(httpx, "post", _post)
+    with pytest.raises(CorralStartError, match="may have started"):
+        start_corral(_JOB, ["benchmark"])
+
+
+def test_a_slow_sign_in_never_sends_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = iter([0.0, corral_start.START_TIMEOUT_S + 1])
+    monkeypatch.setattr("coval_bench.s2s.corral_start.time.monotonic", lambda: next(clock))
+
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        raise AssertionError("a late start must not be sent")
+
+    monkeypatch.setattr(httpx, "post", _post)
+    with pytest.raises(CorralStartError, match="nothing was started"):
+        start_corral(_JOB, ["benchmark"])
+
+
+def test_a_failed_sign_in_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _no_credentials(scopes: Any) -> Any:
+        raise RuntimeError("no credentials")
+
+    monkeypatch.setattr("google.auth.default", _no_credentials)
+    with pytest.raises(CorralStartError, match="could not sign in"):
+        start_corral(_JOB, ["benchmark"])
+
+
+def _execution(name: str, args: list[str], done: bool = False) -> dict[str, Any]:
+    execution: dict[str, Any] = {
+        "name": f"{_JOB}/executions/{name}",
+        "template": {"containers": [{"args": args}]},
+    }
+    if done:
+        execution["completionTime"] = "2026-01-01T00:00:00Z"
+    return execution
+
+
+def _listing(monkeypatch: pytest.MonkeyPatch, executions: list[dict[str, Any]]) -> list[str]:
+    asked: list[str] = []
+
+    def _get(url: str, **kwargs: Any) -> httpx.Response:
+        asked.append(url)
+        body = {"executions": executions}
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", _get)
+    return asked
+
+
+def test_an_unfinished_run_of_the_same_model_and_test_set_is_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    same = corral_args(model="acme/talk-2", test_set="desk.v1")
+    asked = _listing(
+        monkeypatch,
+        [
+            _execution("harness-done1", same, done=True),
+            _execution("harness-other", corral_args(model="acme/talk-3", test_set="desk.v1")),
+            _execution("harness-else1", corral_args(model="acme/talk-2", test_set="desk.v2")),
+            _execution("harness-live1", same),
+        ],
+    )
+    assert running_execution(_JOB, "acme/talk-2", "desk.v1") == "harness-live1"
+    assert asked == [f"https://run.googleapis.com/v2/{_JOB}/executions"]
+
+
+def test_no_unfinished_run_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    done = _execution("harness-done1", corral_args(model="acme/talk-2", test_set="desk.v1"), True)
+    _listing(monkeypatch, [done, _execution("harness-bare1", []), {"name": "x"}])
+    assert running_execution(_JOB, "acme/talk-2", "desk.v1") is None
+
+
+def test_a_listing_that_fails_is_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def _get(url: str, **kwargs: Any) -> httpx.Response:
+        return httpx.Response(403, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", _get)
+    with pytest.raises(CorralStartError, match="could not check"):
+        running_execution(_JOB, "acme/talk-2", "desk.v1")
+
+
+def test_the_catalog_names_models_and_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads: list[str] = []
+
+    def _get(url: str, **kwargs: Any) -> httpx.Response:
+        reads.append(url)
+        body = [{"provider": "acme", "name": "talk-2"}, {"provider": "acme", "name": "talk-3"}]
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", _get)
+    assert corral_models() == frozenset({"acme/talk-2", "acme/talk-3"})
+    assert corral_models() == frozenset({"acme/talk-2", "acme/talk-3"})
+    assert reads == [corral_start.CATALOG_URL]
+
+
+@pytest.mark.parametrize("status,body", [(500, None), (200, {"not": "a list"}), (200, [{}])])
+def test_an_unreadable_catalog_is_none(
+    monkeypatch: pytest.MonkeyPatch, status: int, body: Any
+) -> None:
+    def _get(url: str, **kwargs: Any) -> httpx.Response:
+        return httpx.Response(status, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", _get)
+    assert corral_models() is None
