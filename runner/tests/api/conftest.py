@@ -367,6 +367,9 @@ def _load_schema(**connect_kwargs: Any) -> None:
                 ttft_ms        double precision,
                 ttfs_ms        double precision,
                 ttfa_ms        double precision,
+                ttfa_leading_silence_ms double precision,
+                ttfa_roundtrip_ms double precision
+                    GENERATED ALWAYS AS (ttfa_ms - ttfa_leading_silence_ms) STORED,
                 status         text NOT NULL,
                 error          text,
                 failure_origin text,

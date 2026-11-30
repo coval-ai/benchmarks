@@ -80,6 +80,23 @@ async def test_a_retried_tick_keeps_the_first_row(pg_conn: Any) -> None:
     assert [row[2] for row in _rows(pg_conn)] == [180.0]
 
 
+async def test_the_roundtrip_is_ttfa_less_the_leading_silence(pg_conn: Any) -> None:
+    pool = await _pool_with_models(pg_conn)
+    await pool.close()
+
+    pg_conn.autocommit = True
+    rows = pg_conn.execute(
+        """
+        INSERT INTO benchmarks_v2.probe_results
+          (model_id, scheduled_at, sent_at, status, ttfa_ms, ttfa_leading_silence_ms)
+        VALUES (1, now(), now(), 'succeeded', 180, 40),
+               (2, now(), now(), 'succeeded', 180, NULL)
+        RETURNING ttfa_roundtrip_ms
+        """
+    ).fetchall()
+    assert [row[0] for row in rows] == [140.0, None]
+
+
 def test_a_failure_needs_an_error_and_an_origin(pg_conn: Any) -> None:
     apply_migrations(pg_conn)
     pg_conn.autocommit = True
@@ -93,7 +110,7 @@ def test_a_failure_needs_an_error_and_an_origin(pg_conn: Any) -> None:
         )
 
 
-@pytest.mark.parametrize("column", ["ttft_ms", "ttfs_ms", "ttfa_ms"])
+@pytest.mark.parametrize("column", ["ttft_ms", "ttfs_ms", "ttfa_ms", "ttfa_leading_silence_ms"])
 def test_a_timing_cannot_be_nan(pg_conn: Any, column: str) -> None:
     apply_migrations(pg_conn)
     pg_conn.autocommit = True
