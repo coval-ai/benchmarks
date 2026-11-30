@@ -18,7 +18,7 @@ from starlette.requests import Request
 
 from coval_bench.api import v3
 from coval_bench.api.cache import get_or_fill
-from coval_bench.api.common import WINDOW_DURATIONS, StatisticLiteral, WindowLiteral
+from coval_bench.api.common import WINDOW_DURATIONS, WindowLiteral
 from coval_bench.api.deps import (
     get_cache,
     get_cache_locks,
@@ -50,9 +50,12 @@ MetricLiteral = Literal["TTFT", "TTFS", "TTFA"]
 WindowMetricLiteral = Literal["TTFT", "TTFS", "TTFA", "TTFARoundtrip", "TTFALeadingSilence"]
 
 _METRICS: dict[str, tuple[MetricLiteral, ...]] = {"STT": ("TTFT", "TTFS"), "TTS": ("TTFA",)}
+PointStatisticLiteral = Literal["default", "p25", "p50", "p75", "p90", "p95", "p100"]
 _FRACTIONS: dict[str, float | None] = {
     "default": None,
+    "p25": 0.25,
     "p50": 0.5,
+    "p75": 0.75,
     "p90": 0.9,
     "p95": 0.95,
     "p100": 1.0,
@@ -207,7 +210,7 @@ async def get_latency_points(
     modality: Benchmark = Depends(v3.path_modality),
     metric: MetricLiteral = Query(...),
     window: WindowLiteral = Query(default="24h"),
-    statistic: StatisticLiteral = Query(default="default"),
+    statistic: PointStatisticLiteral = Query(default="default"),
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
     settings: Settings = Depends(get_settings),
     sees: Sees = Depends(visible),

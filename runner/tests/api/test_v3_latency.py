@@ -331,6 +331,8 @@ async def test_points_take_a_percentile_or_the_maximum_of_each_bucket(
         body = (await client.get(path)).json()
         return body["statistic"], [point["value"] for point in body["points"]]
 
+    assert await week("p25") == ("p25", [150.0])
+    assert await week("p75") == ("p75", [250.0])
     assert await week("p90") == ("p90", [280.0])
     assert await week("p100") == ("p100", [300.0])
     assert (await client.get("/v3/tts/latency/points?metric=TTFA&statistic=p99")).status_code == 400
