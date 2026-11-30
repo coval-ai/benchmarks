@@ -49,8 +49,11 @@ LABEL org.opencontainers.image.source="https://github.com/coval-ai/benchmarks" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.title="coval-bench-api"
 
+ARG APT_REFRESH=local
+
 # Native lib for soundfile — pulled transitively via audio.py imports in config
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN echo "apt packages as of ${APT_REFRESH}" \
+    && apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends \
         libsndfile1 \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall -y pip \
