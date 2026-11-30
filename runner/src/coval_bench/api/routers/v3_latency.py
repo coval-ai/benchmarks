@@ -47,6 +47,7 @@ from coval_bench.registries import Benchmark, RegisteredModel, is_metric_exclude
 router = APIRouter(tags=["latency"])
 
 MetricLiteral = Literal["TTFT", "TTFS", "TTFA"]
+WindowMetricLiteral = Literal["TTFT", "TTFS", "TTFA", "TTFARoundtrip", "TTFALeadingSilence"]
 
 _METRICS: dict[str, tuple[MetricLiteral, ...]] = {"STT": ("TTFT", "TTFS"), "TTS": ("TTFA",)}
 _FRACTIONS: dict[str, float | None] = {
@@ -63,7 +64,7 @@ _FRACTIONS: dict[str, float | None] = {
 async def get_latency(
     request: Request,  # required by slowapi
     modality: Benchmark = Depends(v3.path_modality),
-    metric: MetricLiteral | None = Query(default=None),
+    metric: WindowMetricLiteral | None = Query(default=None),
     window: WindowLiteral = Query(default="24h"),
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
     models: dict[int, RegisteredModel] = Depends(get_models_by_id),
@@ -74,6 +75,11 @@ async def get_latency(
     ``failed_count`` counts provider-side failures only and is per model, so it repeats
     on each of the model's rows. A model with only failures has rows with no percentiles,
     unless it isn't collected: then it has none.
+
+    TTS has two more metrics, the parts of TTFA: ``TTFALeadingSilence`` is the silence at
+    the start of the audio and ``TTFARoundtrip`` is the rest. They cover only the probes
+    that measured the silence, so their ``sample_count`` can be below TTFA's, and a model
+    with none has no rows for them.
     """
     try:
         stats, failures = await fetch_latency(

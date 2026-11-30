@@ -42,8 +42,8 @@ def _probe(conn: Any, model_id: int, hours_ago: float, **fields: Any) -> None:
     conn.execute(
         "INSERT INTO benchmarks_v2.probe_results"
         " (model_id, scheduled_at, sent_at, status, ttft_ms, ttfs_ms, ttfa_ms,"
-        "  error, failure_origin, status_code)"
-        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "  ttfa_leading_silence_ms, error, failure_origin, status_code)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
         (
             model_id,
             at,
@@ -52,6 +52,7 @@ def _probe(conn: Any, model_id: int, hours_ago: float, **fields: Any) -> None:
             fields.get("ttft"),
             fields.get("ttfs"),
             fields.get("ttfa"),
+            fields.get("silence"),
             error,
             fields.get("origin", "provider") if error else None,
             fields.get("status_code"),
@@ -104,6 +105,26 @@ async def test_latency_is_percentiles_per_model_and_metric(
     (down,) = (await client.get("/v3/tts/latency")).json()["latency"]
     assert (down["model_id"], down["metric"]) == (tts, "TTFA")
     assert (down["p50"], down["sample_count"], down["failed_count"]) == (None, 0, 1)
+
+
+async def test_tts_latency_splits_ttfa_over_the_probes_that_measured_the_silence(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        tts = _model_id(conn, "seed", "tts-a")
+        _probe(conn, tts, 1, ttfa=200.0, silence=50.0)
+        _probe(conn, tts, 2, ttfa=300.0, silence=70.0)
+        _probe(conn, tts, 3, ttfa=400.0)
+
+    rows = {row["metric"]: row for row in (await client.get("/v3/tts/latency")).json()["latency"]}
+
+    assert {metric: (row["p50"], row["sample_count"]) for metric, row in rows.items()} == {
+        "TTFA": (300.0, 3),
+        "TTFALeadingSilence": (60.0, 2),
+        "TTFARoundtrip": (190.0, 2),
+    }
+    only = (await client.get("/v3/tts/latency?metric=TTFARoundtrip")).json()["latency"]
+    assert [row["metric"] for row in only] == ["TTFARoundtrip"]
 
 
 async def test_an_uncollected_model_with_only_failures_has_no_latency_rows(

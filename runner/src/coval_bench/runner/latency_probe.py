@@ -207,7 +207,18 @@ async def _probe_tts(
             failure_origin=origin or "provider",
             status_code=result.status_code if result is not None else None,
         )
-    return row(sent_at, ttfa_ms=result.ttfa_ms)
+    return row(
+        sent_at,
+        ttfa_ms=result.ttfa_ms,
+        ttfa_leading_silence_ms=_leading_silence(result.ttfa_ms, result.leading_silence_ms),
+    )
+
+
+def _leading_silence(ttfa_ms: float, silence_ms: float | None) -> float | None:
+    """The leading silence to store with *ttfa_ms*, or None when it can't be part of it."""
+    if silence_ms is None or not 0 <= silence_ms <= ttfa_ms:
+        return None
+    return silence_ms
 
 
 async def run_latency_probes(

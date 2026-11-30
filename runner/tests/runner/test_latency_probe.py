@@ -105,6 +105,15 @@ async def test_tts_probe_stores_ttfa_for_the_probe_sentence(
     assert result.scheduled_at == _TICK
 
 
+@pytest.mark.parametrize(("measured", "stored"), [(40.0, 40.0), (None, None), (250.0, None)])
+async def test_tts_probe_stores_the_leading_silence_that_fits_inside_ttfa(
+    monkeypatch: pytest.MonkeyPatch, measured: float | None, stored: float | None
+) -> None:
+    result, _ = await _probe_tts(monkeypatch, _tts_result(leading_silence_ms=measured))
+
+    assert (result.ttfa_ms, result.ttfa_leading_silence_ms) == (180.0, stored)
+
+
 async def test_tts_probe_records_a_provider_error_without_retrying(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
