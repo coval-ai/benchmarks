@@ -23,6 +23,7 @@ from coval_bench.logging import configure_logging
 from coval_bench.platform_assets import COVAL_API_BASE, COVAL_API_KEY, CovalClient, SyncError
 from coval_bench.registries import Metric
 from coval_bench.registries.benchmarks import Benchmark
+from coval_bench.registries.metrics import active_metrics
 from coval_bench.s2s.scenario_map import (
     DAILY_ANCHOR,
     daily_metrics,
@@ -204,7 +205,11 @@ def sync_s2s(dry_run: bool, coval_api_base: str) -> None:
         metric_names = {coval_id: name for name, (_, coval_id) in allowed.items()}
         metrics: dict[str, str] | None
         try:
-            metrics = wanted_metrics(allowed, load_collected_metrics(settings), DAILY_ANCHOR)
+            metrics = wanted_metrics(
+                allowed,
+                active_metrics(load_collected_metrics(settings)),
+                DAILY_ANCHOR,
+            )
         except psycopg.errors.UndefinedColumn:
             logger.warning("s2s_sync_metric_flags_missing")
             metrics = None

@@ -6,7 +6,12 @@ from __future__ import annotations
 
 from coval_bench.db.models import Benchmark
 from coval_bench.registries import METRIC_SPECS, Metric, MetricDirection
-from coval_bench.registries.metrics import METRIC_VALUE_CONTRACTS, headline_metrics
+from coval_bench.registries.metrics import (
+    METRIC_VALUE_CONTRACTS,
+    active_metrics,
+    headline_metrics,
+    toggle_error,
+)
 
 
 def test_every_metric_has_a_spec() -> None:
@@ -142,3 +147,34 @@ def test_headline_metrics_come_from_the_specs() -> None:
         Metric.WER,
         Metric.CHARACTER_ERROR_RATE,
     }
+
+
+def test_a_dependent_metric_is_scored_only_while_its_parent_is_on() -> None:
+    children = {"InterruptionYielded", "BackchannelContinued", "TTFARoundtrip"}
+
+    assert not active_metrics(children)
+    assert active_metrics({"InterruptionCueLanded", "InterruptionYielded"}) == {
+        "InterruptionCueLanded",
+        "InterruptionYielded",
+    }
+    assert active_metrics({"TTFA", "TTFARoundtrip"}) == {"TTFA", "TTFARoundtrip"}
+
+
+def test_an_unregistered_code_keeps_its_own_flag() -> None:
+    assert active_metrics({"JudgeJev"}) == {"JudgeJev"}
+
+
+def test_a_child_cannot_be_turned_on_while_its_parent_is_off() -> None:
+    for child, parent in (
+        ("InterruptionYielded", "InterruptionCueLanded"),
+        ("TTFARoundtrip", "TTFA"),
+    ):
+        assert toggle_error(child, True, set()) is not None
+        assert toggle_error(child, False, set()) is None
+        assert toggle_error(child, True, {parent}) is None
+
+
+def test_a_retired_or_unknown_metric_cannot_be_switched() -> None:
+    assert toggle_error("WER", False, {"WER"}) is None
+    for code in ("InterruptionRate", "ExpectedBehaviorAdherence", "JudgeJev"):
+        assert toggle_error(code, False, {code}) is not None
