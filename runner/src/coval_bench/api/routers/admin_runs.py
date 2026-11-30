@@ -83,9 +83,9 @@ def _corral_model(plan: RunPlan, provider: str, model: str) -> tuple[str, str | 
         raise HTTPException(422, f"{name} is another model's agent on {plan.test_set}")
     if plan.has_prompt_file:
         return name, None
-    if plan.prompt_from not in plan.agents:
-        raise HTTPException(422, f"{plan.test_set} has no prompt for {name}")
-    return name, plan.prompt_from
+    if plan.prompt_holder is None:
+        raise HTTPException(422, f"{name} has no agent on {plan.test_set} to take its prompt from")
+    return name, plan.prompt_holder
 
 
 async def _plan(test_set: str, settings: Settings) -> RunPlan:

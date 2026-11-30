@@ -24,7 +24,6 @@ class _TestSet(BaseModel, frozen=True):
     test_case_ids: dict[str, object] = {}
     system_prompt_uri: str | None = None
     tools_uri: str | None = None
-    prompt_from: str | None = None
 
 
 @dataclass(frozen=True)
@@ -37,7 +36,11 @@ class RunPlan:
     metrics: tuple[str, ...]
     test_cases: tuple[str, ...]
     has_prompt_file: bool
-    prompt_from: str | None
+
+    @property
+    def prompt_holder(self) -> str | None:
+        """The test set's only agent, whose prompt every model on it borrows; None with several."""
+        return next(iter(self.agents)) if len(self.agents) == 1 else None
 
     def agent_for(self, provider: str, model: str) -> str | None:
         """The name of this registry model's own agent on the test set, if it has one."""
@@ -67,5 +70,4 @@ def run_plan(raw: object, test_set: str) -> RunPlan | None:
         metrics=tuple(parsed.metric_ids),
         test_cases=tuple(parsed.test_case_ids),
         has_prompt_file=bool(parsed.system_prompt_uri and parsed.tools_uri),
-        prompt_from=parsed.prompt_from,
     )

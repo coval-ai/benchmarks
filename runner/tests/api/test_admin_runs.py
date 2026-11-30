@@ -27,13 +27,17 @@ _MAP = {
             "personas": {"quiet": {"id": "p1"}, "noisy": {"id": "p2"}},
             "metric_ids": {"judge": "m1", "latency": "m2"},
             "test_case_ids": {"refund": "t1", "upgrade": "t2"},
-            "prompt_from": "acme/base-1",
         },
         "v2": {
             "personas": {"quiet": {"id": "p1"}},
             "metric_ids": {"latency": "m2"},
             "system_prompt_uri": "gs://b/prompt.txt",
             "tools_uri": "gs://b/tools.json",
+        },
+        "v3": {
+            "agents": {"acme/holder": {"id": "a3", "provider": "acme", "registry_model": "holder"}},
+            "personas": {"quiet": {"id": "p1"}},
+            "metric_ids": {"latency": "m2"},
         },
     }
 }
@@ -130,13 +134,13 @@ async def test_a_run_can_name_personas_metrics_and_test_cases(
     ]
 
 
-async def test_a_model_without_an_agent_borrows_the_test_sets_prompt(
+async def test_every_model_borrows_the_prompt_of_a_test_sets_only_agent(
     client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:
-    response = await _start_run(client, model_id=await _model(client, "new-1"), test_set="desk.v1")
+    response = await _start_run(client, model_id=await _model(client, "new-1"), test_set="desk.v3")
     assert response.status_code == 202
     assert response.json()["model"] == "acme/new-1"
-    assert started[0][1][3:7] == ["--s2s", "acme/new-1", "--prompt-from", "acme/base-1"]
+    assert started[0][1][3:7] == ["--s2s", "acme/new-1", "--prompt-from", "acme/holder"]
 
 
 async def test_a_test_set_with_its_own_prompt_file_borrows_none(
@@ -147,18 +151,12 @@ async def test_a_test_set_with_its_own_prompt_file_borrows_none(
     assert "--prompt-from" not in started[0][1]
 
 
-@pytest.mark.parametrize("prompt_from", [None, "acme/gone"])
-async def test_no_prompt_to_borrow_is_refused(
-    client: AsyncClient,
-    started: list[tuple[str, list[str]]],
-    monkeypatch: pytest.MonkeyPatch,
-    prompt_from: str | None,
+async def test_a_model_without_an_agent_among_several_is_refused(
+    client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:
-    test_set = {**_MAP["desk"]["v1"], "prompt_from": prompt_from}
-    monkeypatch.setattr(admin_runs, "read_scenario_map", lambda uri: {"desk": {"v1": test_set}})
     response = await _start_run(client, model_id=await _model(client, "new-1"), test_set="desk.v1")
     assert response.status_code == 422
-    assert response.json()["detail"] == "desk.v1 has no prompt for acme/new-1"
+    assert response.json()["detail"] == "acme/new-1 has no agent on desk.v1 to take its prompt from"
     assert started == []
 
 
