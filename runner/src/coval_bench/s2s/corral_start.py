@@ -17,6 +17,7 @@ logger = structlog.get_logger("coval_bench.s2s.corral_start")
 RUN_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 START_TIMEOUT_S = 10.0
 LIST_TIMEOUT_S = 10.0
+LIST_MAX_PAGES = 10
 CATALOG_URL = "https://raw.githubusercontent.com/coval-ai/corral/main/src/corral/models/s2s.json"
 CATALOG_TIMEOUT_S = 5.0
 CATALOG_TTL_S = 600.0
@@ -112,35 +113,44 @@ def _started(response: httpx.Response) -> str:
     return str(name).rsplit("/", 1)[-1] if name else ""
 
 
-def _after(args: Sequence[object], flag: str) -> object:
+def _flag_value(args: Sequence[object], flag: str) -> object:
     return args[args.index(flag) + 1] if flag in args[:-1] else None
 
 
 def running_execution(job: str, model: str, test_set: str) -> str | None:
     """The unfinished execution of ``job`` running ``model`` on ``test_set``, if there is one."""
     try:
-        response = httpx.get(
-            f"https://run.googleapis.com/v2/{job}/executions",
-            headers={"Authorization": f"Bearer {_token()}"},
-            params={"pageSize": 100},
-            timeout=LIST_TIMEOUT_S,
-        )
-        response.raise_for_status()
-        executions: Any = response.json().get("executions", [])
-        for execution in executions:
-            if execution.get("completionTime"):
-                continue
-            containers = (execution.get("template") or {}).get("containers") or [{}]
-            args = containers[0].get("args") or []
-            if _after(args, "--s2s") == model and _after(args, "--assets") == test_set:
-                return str(execution.get("name", "")).rsplit("/", 1)[-1]
+        headers = {"Authorization": f"Bearer {_token()}"}
+        params: dict[str, str | int] = {"pageSize": 100}
+        for _ in range(LIST_MAX_PAGES):
+            response = httpx.get(
+                f"https://run.googleapis.com/v2/{job}/executions",
+                headers=headers,
+                params=params,
+                timeout=LIST_TIMEOUT_S,
+            )
+            response.raise_for_status()
+            listing: Any = response.json()
+            for execution in listing.get("executions", []):
+                if execution.get("completionTime"):
+                    continue
+                containers = (execution.get("template") or {}).get("containers") or [{}]
+                args = containers[0].get("args") or []
+                if (
+                    _flag_value(args, "--s2s") == model
+                    and _flag_value(args, "--assets") == test_set
+                ):
+                    return str(execution.get("name", "")).rsplit("/", 1)[-1]
+            if not listing.get("nextPageToken"):
+                break
+            params["pageToken"] = listing["nextPageToken"]
     except Exception as exc:
         logger.warning("corral_running_check_failed", job=job, error=type(exc).__name__)
         raise CorralStartError("could not check whether this run is already going") from exc
     return None
 
 
-def corral_models() -> frozenset[str] | None:
+def catalog_models() -> frozenset[str] | None:
     """The S2S models in Corral's public catalog, as provider/name; None when it can't be read."""
     cached = _catalog.get(CATALOG_URL)
     if cached and time.monotonic() - cached[0] < CATALOG_TTL_S:

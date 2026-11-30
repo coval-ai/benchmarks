@@ -30,8 +30,8 @@ from coval_bench.registries import Benchmark
 from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.s2s.corral_start import (
     CorralStartError,
+    catalog_models,
     corral_args,
-    corral_models,
     running_execution,
     start_corral,
 )
@@ -110,7 +110,7 @@ async def _plan(test_set: str, settings: Settings) -> RunPlan:
     return plan
 
 
-async def _refuse_a_second_run(job: str, model: str, test_set: str) -> None:
+async def _block_duplicate(job: str, model: str, test_set: str) -> None:
     """409 while the same model is still running on the same test set; ``force`` skips this."""
     try:
         running = await asyncio.wait_for(
@@ -156,12 +156,12 @@ async def start_admin_run(
         raise HTTPException(422, f"{plan.test_set} runs are only stored with its {JUDGE} metric")
     model, prompt_from = _corral_model(plan, record.provider, record.model)
     if not body.force:
-        catalog = await asyncio.to_thread(corral_models)
+        catalog = await asyncio.to_thread(catalog_models)
         if catalog is not None and model not in catalog:
             raise HTTPException(
                 404, f"Corral's catalog has no {model}; pass force to start it anyway"
             )
-        await _refuse_a_second_run(job, model, plan.test_set)
+        await _block_duplicate(job, model, plan.test_set)
     args = corral_args(
         model=model,
         test_set=plan.test_set,
@@ -176,7 +176,7 @@ async def start_admin_run(
         )
     except TimeoutError as exc:
         raise HTTPException(
-            502, "signing in to Cloud Run took too long; nothing was started"
+            502, "Cloud Run did not answer in time; the run may have started"
         ) from exc
     except CorralStartError as exc:
         raise HTTPException(502, str(exc)) from exc

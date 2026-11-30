@@ -13,8 +13,8 @@ import pytest
 from coval_bench.s2s import corral_start
 from coval_bench.s2s.corral_start import (
     CorralStartError,
+    catalog_models,
     corral_args,
-    corral_models,
     running_execution,
     start_corral,
 )
@@ -297,8 +297,8 @@ def test_the_catalog_names_models_and_is_read_once(monkeypatch: pytest.MonkeyPat
         return httpx.Response(200, json=body, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(httpx, "get", _get)
-    assert corral_models() == frozenset({"acme/talk-2", "acme/talk-3"})
-    assert corral_models() == frozenset({"acme/talk-2", "acme/talk-3"})
+    assert catalog_models() == frozenset({"acme/talk-2", "acme/talk-3"})
+    assert catalog_models() == frozenset({"acme/talk-2", "acme/talk-3"})
     assert reads == [corral_start.CATALOG_URL]
 
 
@@ -310,4 +310,35 @@ def test_an_unreadable_catalog_is_none(
         return httpx.Response(status, json=body, request=httpx.Request("GET", url))
 
     monkeypatch.setattr(httpx, "get", _get)
-    assert corral_models() is None
+    assert catalog_models() is None
+
+
+def test_an_unfinished_run_on_a_later_page_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    same = corral_args(model="acme/talk-2", test_set="desk.v1")
+    pages = {
+        None: {"executions": [_execution("harness-new01", [])], "nextPageToken": "p2"},
+        "p2": {"executions": [_execution("harness-live1", same)]},
+    }
+    asked: list[Any] = []
+
+    def _get(url: str, **kwargs: Any) -> httpx.Response:
+        token = kwargs["params"].get("pageToken")
+        asked.append(token)
+        return httpx.Response(200, json=pages[token], request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", _get)
+    assert running_execution(_JOB, "acme/talk-2", "desk.v1") == "harness-live1"
+    assert asked == [None, "p2"]
+
+
+def test_the_listing_stops_at_a_page_cap(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[Any] = []
+
+    def _get(url: str, **kwargs: Any) -> httpx.Response:
+        asked.append(kwargs["params"].get("pageToken"))
+        body = {"executions": [], "nextPageToken": "more"}
+        return httpx.Response(200, json=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(httpx, "get", _get)
+    assert running_execution(_JOB, "acme/talk-2", "desk.v1") is None
+    assert len(asked) == corral_start.LIST_MAX_PAGES

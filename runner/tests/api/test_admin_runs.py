@@ -61,7 +61,7 @@ def started(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, li
     monkeypatch.setattr(admin_runs, "start_corral", _start)
     monkeypatch.setattr(admin_runs, "read_scenario_map", lambda uri: _MAP)
     monkeypatch.setattr(admin_runs, "running_execution", lambda job, model, test_set: None)
-    monkeypatch.setattr(admin_runs, "corral_models", lambda: None)
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: None)
     return starts
 
 
@@ -329,6 +329,7 @@ async def test_a_start_that_hangs_is_a_bad_gateway(
     monkeypatch.setattr(admin_runs, "start_corral", _hang)
     response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
     assert response.status_code == 502
+    assert response.json()["detail"] == "Cloud Run did not answer in time; the run may have started"
 
 
 async def test_a_run_already_going_is_a_conflict(
@@ -380,7 +381,7 @@ async def test_a_check_that_fails_starts_nothing(
 async def test_a_model_outside_the_harness_catalog_is_not_found(
     client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(admin_runs, "corral_models", lambda: frozenset({"acme/base-1"}))
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/base-1"}))
     response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
     assert response.status_code == 404
     assert response.json()["detail"] == (
@@ -392,7 +393,7 @@ async def test_a_model_outside_the_harness_catalog_is_not_found(
 async def test_force_starts_a_model_outside_the_harness_catalog(
     client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(admin_runs, "corral_models", lambda: frozenset({"acme/base-1"}))
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/base-1"}))
     response = await _start_run(
         client, model_id=await _model(client), test_set="desk.v1", force=True
     )
@@ -403,7 +404,7 @@ async def test_force_starts_a_model_outside_the_harness_catalog(
 async def test_a_model_in_the_harness_catalog_starts(
     client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(admin_runs, "corral_models", lambda: frozenset({"acme/talk-2"}))
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/talk-2"}))
     response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
     assert response.status_code == 202
     assert len(started) == 1
