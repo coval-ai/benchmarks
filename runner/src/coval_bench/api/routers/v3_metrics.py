@@ -23,7 +23,7 @@ from coval_bench.api.v3_access import Caller, coval_only, viewer, writer
 from coval_bench.config import Settings
 from coval_bench.db.metric_store import MetricStore, RegisteredMetric
 from coval_bench.registries import Benchmark, Metric
-from coval_bench.registries.metrics import METRIC_SPECS, collected_change_refusal
+from coval_bench.registries.metrics import METRIC_SPECS, toggle_error
 from coval_bench.s2s.scenario_map import DAILY_ANCHOR
 
 router = APIRouter(tags=["metrics"])
@@ -102,9 +102,7 @@ async def update(
         current = await _guarded(MetricStore(pool).metrics())
         if code not in {m.code for m in current}:
             raise HTTPException(404, "no such metric")
-        refusal = collected_change_refusal(
-            code, body.collected, {m.code for m in current if m.collected}
-        )
+        refusal = toggle_error(code, body.collected, {m.code for m in current if m.collected})
         if refusal is not None:
             raise HTTPException(400, refusal)
     changed = await _guarded(

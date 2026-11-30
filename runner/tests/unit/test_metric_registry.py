@@ -8,9 +8,9 @@ from coval_bench.db.models import Benchmark
 from coval_bench.registries import METRIC_SPECS, Metric, MetricDirection
 from coval_bench.registries.metrics import (
     METRIC_VALUE_CONTRACTS,
-    collected_change_refusal,
-    drop_children_of_off_parents,
+    active_metrics,
     headline_metrics,
+    toggle_error,
 )
 
 
@@ -152,16 +152,16 @@ def test_headline_metrics_come_from_the_specs() -> None:
 def test_a_dependent_metric_is_scored_only_while_its_parent_is_on() -> None:
     children = {"InterruptionYielded", "BackchannelContinued", "TTFARoundtrip"}
 
-    assert not drop_children_of_off_parents(children)
-    assert drop_children_of_off_parents({"InterruptionCueLanded", "InterruptionYielded"}) == {
+    assert not active_metrics(children)
+    assert active_metrics({"InterruptionCueLanded", "InterruptionYielded"}) == {
         "InterruptionCueLanded",
         "InterruptionYielded",
     }
-    assert drop_children_of_off_parents({"TTFA", "TTFARoundtrip"}) == {"TTFA", "TTFARoundtrip"}
+    assert active_metrics({"TTFA", "TTFARoundtrip"}) == {"TTFA", "TTFARoundtrip"}
 
 
 def test_an_unregistered_code_keeps_its_own_flag() -> None:
-    assert drop_children_of_off_parents({"JudgeJev"}) == {"JudgeJev"}
+    assert active_metrics({"JudgeJev"}) == {"JudgeJev"}
 
 
 def test_a_child_cannot_be_turned_on_while_its_parent_is_off() -> None:
@@ -169,12 +169,12 @@ def test_a_child_cannot_be_turned_on_while_its_parent_is_off() -> None:
         ("InterruptionYielded", "InterruptionCueLanded"),
         ("TTFARoundtrip", "TTFA"),
     ):
-        assert collected_change_refusal(child, True, set()) is not None
-        assert collected_change_refusal(child, False, set()) is None
-        assert collected_change_refusal(child, True, {parent}) is None
+        assert toggle_error(child, True, set()) is not None
+        assert toggle_error(child, False, set()) is None
+        assert toggle_error(child, True, {parent}) is None
 
 
 def test_a_retired_or_unknown_metric_cannot_be_switched() -> None:
-    assert collected_change_refusal("WER", False, {"WER"}) is None
+    assert toggle_error("WER", False, {"WER"}) is None
     for code in ("InterruptionRate", "ExpectedBehaviorAdherence", "JudgeJev"):
-        assert collected_change_refusal(code, False, {code}) is not None
+        assert toggle_error(code, False, {code}) is not None

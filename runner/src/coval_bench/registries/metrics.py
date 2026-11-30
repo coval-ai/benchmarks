@@ -263,7 +263,7 @@ if METRIC_SPECS.keys() != set(Metric):
     raise RuntimeError(f"METRIC_SPECS is missing specs for: {_missing}")
 
 
-def drop_children_of_off_parents(collected: Collection[str]) -> frozenset[str]:
+def active_metrics(collected: Collection[str]) -> frozenset[str]:
     """The collected codes whose parent, if they have one, is collected too.
 
     A code the registry doesn't know keeps its own flag.
@@ -281,7 +281,7 @@ def drop_children_of_off_parents(collected: Collection[str]) -> frozenset[str]:
     return frozenset(code for code in collected if on(code))
 
 
-def collected_change_refusal(code: str, turn_on: bool, collected: Collection[str]) -> str | None:
+def toggle_error(code: str, turn_on: bool, collected: Collection[str]) -> str | None:
     """Why this metric's collected flag can't be set as asked, or None when it can."""
     if code not in Metric:
         return f"{code} is not in the metric registry"
