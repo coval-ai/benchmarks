@@ -6,7 +6,12 @@ from __future__ import annotations
 
 from coval_bench.db.models import Benchmark
 from coval_bench.registries import METRIC_SPECS, Metric, MetricDirection
-from coval_bench.registries.metrics import METRIC_VALUE_CONTRACTS, headline_metrics
+from coval_bench.registries.metrics import (
+    METRIC_VALUE_CONTRACTS,
+    collected_change_refusal,
+    drop_children_of_off_parents,
+    headline_metrics,
+)
 
 
 def test_every_metric_has_a_spec() -> None:
@@ -142,3 +147,34 @@ def test_headline_metrics_come_from_the_specs() -> None:
         Metric.WER,
         Metric.CHARACTER_ERROR_RATE,
     }
+
+
+def test_a_dependent_metric_is_scored_only_while_its_parent_is_on() -> None:
+    children = {"InterruptionYielded", "BackchannelContinued", "TTFARoundtrip"}
+
+    assert not drop_children_of_off_parents(children)
+    assert drop_children_of_off_parents({"InterruptionCueLanded", "InterruptionYielded"}) == {
+        "InterruptionCueLanded",
+        "InterruptionYielded",
+    }
+    assert drop_children_of_off_parents({"TTFA", "TTFARoundtrip"}) == {"TTFA", "TTFARoundtrip"}
+
+
+def test_an_unregistered_code_keeps_its_own_flag() -> None:
+    assert drop_children_of_off_parents({"JudgeJev"}) == {"JudgeJev"}
+
+
+def test_a_child_cannot_be_turned_on_while_its_parent_is_off() -> None:
+    for child, parent in (
+        ("InterruptionYielded", "InterruptionCueLanded"),
+        ("TTFARoundtrip", "TTFA"),
+    ):
+        assert collected_change_refusal(child, True, set()) is not None
+        assert collected_change_refusal(child, False, set()) is None
+        assert collected_change_refusal(child, True, {parent}) is None
+
+
+def test_a_retired_or_unknown_metric_cannot_be_switched() -> None:
+    assert collected_change_refusal("WER", False, {"WER"}) is None
+    for code in ("InterruptionRate", "ExpectedBehaviorAdherence", "JudgeJev"):
+        assert collected_change_refusal(code, False, {code}) is not None

@@ -976,12 +976,14 @@ class CompaniesResponse(BaseModel):
 
 
 class MetricOut(BaseModel):
-    """A metric on ``/v3``. ``collected`` is null unless coval staff ask."""
+    """A metric on ``/v3``. Everything after ``visibility`` is null unless coval staff ask."""
 
     code: str
     display_name: str
     visibility: Visibility
     collected: bool | None = None
+    depends_on: str | None = None
+    retired: bool | None = None
 
 
 class MetricsResponse(BaseModel):

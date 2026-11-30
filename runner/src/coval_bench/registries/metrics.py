@@ -11,6 +11,7 @@ while raw result tables continue to store these codes as plain strings.
 from __future__ import annotations
 
 import math
+from collections.abc import Collection
 from enum import StrEnum
 from typing import Self
 
@@ -69,6 +70,8 @@ class MetricSpec(BaseModel, frozen=True):
     scored_from_text: bool = False
     # Set on a row that's one part of another metric's value.
     component_of: Metric | None = None
+    depends_on: Metric | None = None
+    retired: bool = False
 
 
 class MetricValueDefinition(BaseModel, frozen=True):
@@ -185,6 +188,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         direction=MetricDirection.LOWER_IS_BETTER,
         decimals=2,
         benchmarks=frozenset({Benchmark.S2S}),
+        retired=True,
     ),
     Metric.CALL_LENGTH: MetricSpec(
         display_name="Call Length",
@@ -201,6 +205,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         direction=MetricDirection.HIGHER_IS_BETTER,
         decimals=1,
         benchmarks=frozenset({Benchmark.S2S}),
+        retired=True,
     ),
     Metric.WORKFLOW_ADHERENCE: MetricSpec(
         display_name="Workflow Adherence",
@@ -241,6 +246,7 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         direction=MetricDirection.HIGHER_IS_BETTER,
         decimals=1,
         benchmarks=frozenset({Benchmark.S2S}),
+        depends_on=Metric.INTERRUPTION_CUE_LANDED,
     ),
     Metric.BACKCHANNEL_CONTINUED: MetricSpec(
         display_name="Backchannel Continued",
@@ -248,12 +254,44 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         direction=MetricDirection.HIGHER_IS_BETTER,
         decimals=1,
         benchmarks=frozenset({Benchmark.S2S}),
+        depends_on=Metric.INTERRUPTION_CUE_LANDED,
     ),
 }
 
 if METRIC_SPECS.keys() != set(Metric):
     _missing = ", ".join(sorted(set(Metric) - METRIC_SPECS.keys()))
     raise RuntimeError(f"METRIC_SPECS is missing specs for: {_missing}")
+
+
+def drop_children_of_off_parents(collected: Collection[str]) -> frozenset[str]:
+    """The collected codes whose parent, if they have one, is collected too.
+
+    A code the registry doesn't know keeps its own flag.
+    """
+
+    def on(code: str) -> bool:
+        if code not in collected:
+            return False
+        if code not in Metric:
+            return True
+        spec = METRIC_SPECS[Metric(code)]
+        parent = spec.component_of or spec.depends_on
+        return parent is None or on(parent.value)
+
+    return frozenset(code for code in collected if on(code))
+
+
+def collected_change_refusal(code: str, turn_on: bool, collected: Collection[str]) -> str | None:
+    """Why this metric's collected flag can't be set as asked, or None when it can."""
+    if code not in Metric:
+        return f"{code} is not in the metric registry"
+    spec = METRIC_SPECS[Metric(code)]
+    if spec.retired:
+        return f"{code} is no longer produced"
+    parent = spec.component_of or spec.depends_on
+    if turn_on and parent is not None and parent.value not in collected:
+        return f"{parent.value} is off; turn it on first"
+    return None
 
 
 _BOUNDED_RATES = frozenset(

@@ -23,7 +23,7 @@ from coval_bench.api.v3_access import Caller, coval_only, viewer, writer
 from coval_bench.config import Settings
 from coval_bench.db.metric_store import MetricStore, RegisteredMetric
 from coval_bench.registries import Benchmark, Metric
-from coval_bench.registries.metrics import METRIC_SPECS
+from coval_bench.registries.metrics import METRIC_SPECS, collected_change_refusal
 from coval_bench.s2s.scenario_map import DAILY_ANCHOR
 
 router = APIRouter(tags=["metrics"])
@@ -42,12 +42,20 @@ async def _guarded[T](call: Awaitable[T]) -> T:
 
 
 def _out(metric: RegisteredMetric, who: Caller) -> MetricOut:
-    return MetricOut(
-        code=metric.code,
-        display_name=metric.display_name,
-        visibility=metric.visibility,
-        collected=metric.collected if who.level == "coval" else None,
+    out = MetricOut(
+        code=metric.code, display_name=metric.display_name, visibility=metric.visibility
     )
+    if who.level != "coval":
+        return out
+    out.collected = metric.collected
+    if metric.code not in Metric:
+        out.retired = True
+        return out
+    spec = METRIC_SPECS[Metric(metric.code)]
+    parent = spec.component_of or spec.depends_on
+    out.depends_on = parent.value if parent else None
+    out.retired = spec.retired
+    return out
 
 
 @router.get("/metrics", response_model=MetricsResponse)
@@ -80,16 +88,25 @@ async def update(
 ) -> MetricOut:
     """Change who sees a metric, whether it is collected, or both. Coval staff only.
 
-    ``visibility`` takes effect on the next request. A ``collected`` change starts the
-    S2S sync, which sets the daily workflow-bank templates' metrics; nothing else reads
-    the flag yet. The daily datasets' anchor metric cannot be turned off: the fetch writes
-    nothing for a run without it.
+    ``visibility`` takes effect on the next request. A ``collected`` change is refused
+    on a retired metric and on one turned on while the metric it depends on is off. A
+    change to an S2S metric starts the S2S sync. The daily datasets' anchor metric cannot
+    be turned off: the fetch writes nothing for a run without it.
     """
     org = writer(who)
     if body.visibility is None and body.collected is None:
         raise HTTPException(400, "give visibility, collected or both")
     if body.collected is False and code == DAILY_ANCHOR.value:
         raise HTTPException(400, f"{code} anchors the daily S2S datasets and stays collected")
+    if body.collected is not None:
+        current = await _guarded(MetricStore(pool).metrics())
+        if code not in {m.code for m in current}:
+            raise HTTPException(404, "no such metric")
+        refusal = collected_change_refusal(
+            code, body.collected, {m.code for m in current if m.collected}
+        )
+        if refusal is not None:
+            raise HTTPException(400, refusal)
     changed = await _guarded(
         MetricStore(pool).update(code, visibility=body.visibility, collected=body.collected)
     )

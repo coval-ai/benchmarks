@@ -48,6 +48,8 @@ async def test_each_caller_lists_the_metrics_it_may_see(client: AsyncClient) -> 
         "display_name": "Word Error Rate",
         "visibility": "public",
         "collected": None,
+        "depends_on": None,
+        "retired": None,
     }
 
     partner = await _listed(client, _acme())
@@ -72,21 +74,77 @@ async def test_only_staff_change_a_metric(client: AsyncClient) -> None:
     for body in ({}, {"visibility": "secret"}, {"code": "Renamed"}):
         assert (await client.patch(f"{URL}/WER", json=body, headers=_staff())).status_code == 400
 
-    off = await client.patch(f"{URL}/WER", json={"collected": False}, headers=_staff())
+    off = await client.patch(f"{URL}/V2V", json={"collected": False}, headers=_staff())
     assert off.status_code == 200
     assert off.headers["Cache-Control"] == "private, no-store"
     assert off.json() == {
-        "code": "WER",
-        "display_name": "Word Error Rate",
+        "code": "V2V",
+        "display_name": "Voice-to-Voice Latency",
         "visibility": "public",
         "collected": False,
+        "depends_on": None,
+        "retired": False,
     }
 
     both = await client.patch(
-        f"{URL}/WER", json={"visibility": "coval", "collected": True}, headers=_staff()
+        f"{URL}/V2V", json={"visibility": "coval", "collected": True}, headers=_staff()
     )
     assert (both.json()["visibility"], both.json()["collected"]) == ("coval", True)
-    assert "WER" not in await _listed(client, None)
+    assert "V2V" not in await _listed(client, None)
+
+
+async def test_staff_see_what_each_switch_does(client: AsyncClient) -> None:
+    staff = await _listed(client, _staff())
+
+    assert {
+        code: metric["depends_on"] for code, metric in staff.items() if metric["depends_on"]
+    } == {
+        "TTFARoundtrip": "TTFA",
+        "TTFALeadingSilence": "TTFA",
+        "InterruptionYielded": "InterruptionCueLanded",
+        "BackchannelContinued": "InterruptionCueLanded",
+    }
+    assert {code for code, metric in staff.items() if metric["retired"]} == {
+        "InterruptionRate",
+        "ExpectedBehaviorAdherence",
+    }
+
+
+@pytest.mark.parametrize("code", ["InterruptionRate", "ExpectedBehaviorAdherence"])
+async def test_a_retired_metric_cannot_be_switched(client: AsyncClient, code: str) -> None:
+    before = (await _listed(client, _staff()))[code]["collected"]
+
+    refused = await client.patch(f"{URL}/{code}", json={"collected": not before}, headers=_staff())
+    assert refused.status_code == 400
+    assert (await _listed(client, _staff()))[code]["collected"] is before
+
+    seen = await client.patch(f"{URL}/{code}", json={"visibility": "coval"}, headers=_staff())
+    assert seen.status_code == 200
+
+
+async def test_a_dependent_metric_turns_on_only_while_its_parent_is_on(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def start(settings: Settings) -> bool:
+        return True
+
+    monkeypatch.setattr(v3_metrics, "_start_sync", start)
+
+    async def switch(code: str, on: bool) -> int:
+        response = await client.patch(f"{URL}/{code}", json={"collected": on}, headers=_staff())
+        return response.status_code
+
+    assert await switch("InterruptionYielded", False) == 200
+    assert await switch("InterruptionCueLanded", False) == 200
+    assert await switch("InterruptionYielded", True) == 400
+    assert (await _listed(client, _staff()))["BackchannelContinued"]["collected"] is True
+
+    assert await switch("InterruptionCueLanded", True) == 200
+    assert await switch("InterruptionYielded", True) == 200
+
+    assert await switch("TTFA", False) == 200
+    assert await switch("TTFARoundtrip", False) == 200
+    assert await switch("TTFARoundtrip", True) == 400
 
 
 async def test_the_daily_anchor_stays_collected(client: AsyncClient) -> None:
