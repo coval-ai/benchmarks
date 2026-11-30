@@ -862,17 +862,13 @@ async def test_v2_visibility_is_before_limit_and_cursor_scope_changes_are_reject
 
     cursor = partner.json()["next_cursor"]
     assert cursor
-    app.state.settings.clerk_org_exclusive = json.dumps({EA_ORG: f"{EA_PROVIDER}/{EA_MODEL}"})
+    app.state.settings.clerk_org_providers = json.dumps({})
     changed_visibility = await client.get(
         "/v2/results",
         params={"run_id": run_id, "limit": 1, "cursor": cursor},
         headers=bearer(org_id=EA_ORG),
     )
     assert changed_visibility.status_code == 400
-    exclusive = await client.get(
-        "/v2/results", params={"run_id": run_id}, headers=bearer(org_id=EA_ORG)
-    )
-    assert [row["provider"] for row in exclusive.json()["results"]] == [EA_PROVIDER]
 
 
 @pytest.mark.asyncio

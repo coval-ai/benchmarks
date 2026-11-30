@@ -110,20 +110,6 @@ def _parse_org_entries(raw: str) -> Mapping[str, tuple[str, ...]]:
     return table
 
 
-@functools.lru_cache(maxsize=2)
-def _parse_exclusive(raw: str) -> Mapping[str, tuple[str, ...]] | None:
-    """As ``_parse_org_entries``, but ``None`` when the blob itself is unusable."""
-    try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError:
-        logger.error("clerk_org_exclusive_unparsable")
-        return None
-    if not isinstance(parsed, dict):
-        logger.error("clerk_org_exclusive_malformed")
-        return None
-    return _parse_org_entries(raw)
-
-
 def _org_unlocked(
     claims: dict[str, Any], settings: Settings, embargoed: frozenset[tuple[str, str]]
 ) -> frozenset[tuple[str, str]] | None:
@@ -163,36 +149,6 @@ def _expand(
             logger.warning("clerk_org_entry_unmatched", org_id=org_id, entry=entry, scope=scope)
         named |= matched
     return frozenset(named)
-
-
-def exclusive_pairs(
-    authorization: str, settings: Settings, universe: frozenset[tuple[str, str]]
-) -> frozenset[tuple[str, str]] | None:
-    """The only pairs this token's org may see, or ``None`` when it is not exclusive.
-
-    An exclusive org sees nothing else at all, public models included, so this is
-    resolved against every known pair rather than against the embargoed ones.
-    """
-    if settings.clerk_org_exclusive is None:
-        return None
-    claims = bearer_claims(authorization, settings)
-    if claims is None:
-        return None
-    org_id = claims.get("org_id")
-    if not isinstance(org_id, str):
-        return None
-    table = _parse_exclusive(settings.clerk_org_exclusive)
-    if table is None:
-        # Configured but unusable. Denying every org-bearing token is deliberate: the
-        # blob is what says who is restricted, so without it we cannot tell, and
-        # serving ordinary visibility would be the one unrecoverable answer. Startup
-        # validation in Settings should make this unreachable.
-        logger.error("clerk_org_exclusive_denied_all")
-        return frozenset()
-    entries = table.get(org_id)
-    if entries is None:
-        return None
-    return _expand(entries, universe, org_id=org_id, scope="exclusive")
 
 
 def _claims(token: str, settings: Settings) -> dict[str, Any] | None:
@@ -248,7 +204,7 @@ def allowed_pairs(
 
 
 def caller_level(authorization: str | None, settings: Settings) -> CallerLevel:
-    """Who is asking: a mapped or exclusive org is a partner, even for coval staff.
+    """Who is asking: a mapped org is a partner, even for coval staff.
 
     A mapped org whose entry names nothing is public, so a malformed entry narrows a view.
     """
@@ -258,12 +214,6 @@ def caller_level(authorization: str | None, settings: Settings) -> CallerLevel:
     org_id = claims.get("org_id")
     if not isinstance(org_id, str):
         return "public"
-    if settings.clerk_org_exclusive is not None:
-        exclusive = _parse_exclusive(settings.clerk_org_exclusive)
-        if exclusive is None:
-            return "public"
-        if org_id in exclusive:
-            return "partner"
     if settings.clerk_org_providers is not None:
         entries = _parse_org_entries(settings.clerk_org_providers).get(org_id)
         if entries is not None:

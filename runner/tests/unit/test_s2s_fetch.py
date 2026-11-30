@@ -1688,8 +1688,8 @@ async def test_embargoed_agent_never_becomes_a_sample_candidate() -> None:
     )
     embargoed = AgentSpec(
         agent_id="g1",
-        provider="colors",
-        model="gray",
+        provider="acme",
+        model="alpha",
         publish_samples=False,
     )
     sampled: list[SampleRun] = []

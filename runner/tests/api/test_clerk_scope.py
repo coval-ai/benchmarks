@@ -19,8 +19,6 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi import Response
-from pydantic import ValidationError
-from structlog.testing import capture_logs
 
 from coval_bench.api import clerk
 from coval_bench.api.internal import EA_STATUS_HEADER, embargoed_pairs, hidden_early_access
@@ -55,13 +53,13 @@ _MODELS = [
     _model(Benchmark.STT, "deepgram", "nova-3", published=True),
     _model(Benchmark.S2S, "xai", "grok-voice-think-fast-1.0", published=False),
     _model(Benchmark.S2S, "xai", "grok-voice-think-fast-2.0", published=False),
-    _model(Benchmark.S2S, "colors", "gray", published=False),
+    _model(Benchmark.S2S, "acme", "alpha", published=False),
 ]
 
 PUBLIC = ("deepgram", "nova-3")
 XAI_1 = ("xai", "grok-voice-think-fast-1.0")
 XAI_2 = ("xai", "grok-voice-think-fast-2.0")
-COLORS = ("colors", "gray")
+UNMAPPED = ("acme", "alpha")
 # The board key grok-voice-think-fast-1.0 was published under before its rename.
 # Artefacts stored under it stay embargoed alongside the current key.
 XAI_RETIRED = ("xai", "grok-realtime")
@@ -69,8 +67,7 @@ XAI_RETIRED = ("xai", "grok-realtime")
 OPENAI_RETIRED = ("openai", "violet")
 RETIRED = frozenset({XAI_RETIRED, OPENAI_RETIRED})
 
-EMBARGOED = frozenset({XAI_1, XAI_2, COLORS}) | RETIRED
-EVERYTHING = EMBARGOED | {PUBLIC}
+EMBARGOED = frozenset({XAI_1, XAI_2, UNMAPPED}) | RETIRED
 
 
 @pytest.fixture(autouse=True)
@@ -85,7 +82,6 @@ def _settings(
     issuer: str | None = _ISSUER,
     parties: str | None = f'["{_PARTY}"]',
     org_providers: str | None = None,
-    org_exclusive: str | None = None,
     coval_org: str | None = _COVAL_ORG,
 ) -> Settings:
     monkeypatch.setenv("DATABASE_URL", "postgresql://runner:password@localhost:5432/benchmarks")
@@ -95,10 +91,6 @@ def _settings(
         monkeypatch.delenv("CLERK_ORG_PROVIDERS", raising=False)
     else:
         monkeypatch.setenv("CLERK_ORG_PROVIDERS", org_providers)
-    if org_exclusive is None:
-        monkeypatch.delenv("CLERK_ORG_EXCLUSIVE", raising=False)
-    else:
-        monkeypatch.setenv("CLERK_ORG_EXCLUSIVE", org_exclusive)
     if coval_org is None:
         monkeypatch.delenv("CLERK_COVAL_ORG", raising=False)
     else:
@@ -153,13 +145,9 @@ def test_a_coval_level_model_and_its_old_name_stay_hidden_from_a_granted_org(
     granted, _ = _resolve(
         _settings(monkeypatch, org_providers=json.dumps({_ORG_ID: "xai"})), partner
     )
-    exclusive, _ = _resolve(
-        _settings(monkeypatch, org_exclusive=json.dumps({_ORG_ID: ["xai"]})), partner
-    )
     staff, _ = _resolve(_settings(monkeypatch), f"Bearer {_mint({'org_id': _COVAL_ORG})}")
 
-    assert granted == {COLORS, OPENAI_RETIRED, XAI_1, XAI_RETIRED}
-    assert exclusive == EVERYTHING - {XAI_2}
+    assert granted == {UNMAPPED, OPENAI_RETIRED, XAI_1, XAI_RETIRED}
     assert staff == frozenset()
 
 
@@ -170,7 +158,7 @@ def test_org_sees_its_own_providers_models_and_no_others(
     token = _mint({"org_id": _ORG_ID})
     hidden, status = _resolve(settings, f"Bearer {token}")
     assert status == "accepted"
-    assert hidden == {COLORS, OPENAI_RETIRED}
+    assert hidden == {UNMAPPED, OPENAI_RETIRED}
 
 
 def test_org_entry_can_name_one_model(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -180,7 +168,7 @@ def test_org_entry_can_name_one_model(monkeypatch: pytest.MonkeyPatch) -> None:
     token = _mint({"org_id": _ORG_ID})
     hidden, status = _resolve(settings, f"Bearer {token}")
     assert status == "accepted"
-    assert hidden == {XAI_1, XAI_RETIRED, COLORS, OPENAI_RETIRED}
+    assert hidden == {XAI_1, XAI_RETIRED, UNMAPPED, OPENAI_RETIRED}
 
 
 def test_org_entry_list_of_one_provider_unlocks_all_its_models(
@@ -189,7 +177,7 @@ def test_org_entry_list_of_one_provider_unlocks_all_its_models(
     settings = _settings(monkeypatch, org_providers=json.dumps({_ORG_ID: ["xai"]}))
     token = _mint({"org_id": _ORG_ID})
     hidden, _ = _resolve(settings, f"Bearer {token}")
-    assert hidden == {COLORS, OPENAI_RETIRED}
+    assert hidden == {UNMAPPED, OPENAI_RETIRED}
 
 
 def test_mapped_org_naming_nothing_unlocks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -230,131 +218,6 @@ def test_malformed_org_entry_is_dropped(monkeypatch: pytest.MonkeyPatch) -> None
     assert hidden == EMBARGOED
 
 
-def test_exclusive_org_sees_only_its_own_provider(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = _settings(monkeypatch, org_exclusive=json.dumps({_ORG_ID: ["xai"]}))
-    token = _mint({"org_id": _ORG_ID})
-    hidden, status = _resolve(settings, f"Bearer {token}")
-
-    assert status == "accepted"
-    # Public models are hidden too: an exclusive org sees nothing but its own.
-    assert hidden == {PUBLIC, COLORS, OPENAI_RETIRED}
-
-
-def test_exclusive_org_can_name_one_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = _settings(monkeypatch, org_exclusive=json.dumps({_ORG_ID: ["colors/gray"]}))
-    token = _mint({"org_id": _ORG_ID})
-    hidden, _ = _resolve(settings, f"Bearer {token}")
-
-    assert hidden == EVERYTHING - {COLORS}
-
-
-def test_exclusive_grant_for_a_renamed_model_keeps_its_history(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = _settings(
-        monkeypatch, org_exclusive=json.dumps({_ORG_ID: ["xai/grok-voice-think-fast-1.0"]})
-    )
-    token = _mint({"org_id": _ORG_ID})
-    hidden, _ = _resolve(settings, f"Bearer {token}")
-
-    assert hidden == EVERYTHING - {XAI_1, XAI_RETIRED}
-
-
-def test_exclusive_wins_over_additive_for_the_same_org(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = _settings(
-        monkeypatch,
-        org_providers=json.dumps({_ORG_ID: ["xai"]}),
-        org_exclusive=json.dumps({_ORG_ID: ["xai"]}),
-    )
-    token = _mint({"org_id": _ORG_ID})
-    hidden, _ = _resolve(settings, f"Bearer {token}")
-
-    assert hidden == {PUBLIC, COLORS, OPENAI_RETIRED}
-
-
-def test_exclusive_overrides_the_coval_org(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = _settings(monkeypatch, org_exclusive=json.dumps({_COVAL_ORG: ["xai"]}))
-    token = _mint({"org_id": _COVAL_ORG})
-    hidden, _ = _resolve(settings, f"Bearer {token}")
-
-    assert hidden == {PUBLIC, COLORS, OPENAI_RETIRED}
-
-
-def test_unmapped_org_is_unaffected_by_the_exclusive_map(monkeypatch: pytest.MonkeyPatch) -> None:
-    settings = _settings(monkeypatch, org_exclusive=json.dumps({"org_someone_else": ["xai"]}))
-    token = _mint({"org_id": _COVAL_ORG})
-    hidden, _ = _resolve(settings, f"Bearer {token}")
-
-    assert hidden == frozenset()
-
-
-@pytest.mark.parametrize(
-    "blob",
-    [
-        '{"org_x": ["colors"]',
-        '{"org_x": 7}',
-        '{"org_x": [""]}',
-        '{"org_x": ""}',
-        '{"": ["colors"]}',
-        '["colors"]',
-    ],
-)
-def test_unusable_exclusive_map_refuses_to_start(
-    monkeypatch: pytest.MonkeyPatch, blob: str
-) -> None:
-    with pytest.raises(ValidationError):
-        _settings(monkeypatch, org_exclusive=blob)
-
-
-def _unvalidated_settings(exclusive: str) -> Settings:
-    """Settings carrying a blob the field validator would have rejected."""
-    return Settings.model_construct(
-        clerk_issuer=_ISSUER,
-        clerk_authorized_parties=[_PARTY],
-        clerk_org_providers=None,
-        clerk_org_exclusive=exclusive,
-    )
-
-
-def test_unparsable_exclusive_map_denies_instead_of_falling_back() -> None:
-    settings = _unvalidated_settings('{"org_x": ["colors"]')
-    token = _mint({"org_id": _ORG_ID})
-    hidden, status = _resolve(settings, f"Bearer {token}")
-
-    assert status == "accepted"
-    assert hidden == EVERYTHING
-
-
-def test_malformed_org_entry_in_exclusive_map_denies() -> None:
-    settings = _unvalidated_settings(json.dumps({_ORG_ID: [7]}))
-    token = _mint({"org_id": _ORG_ID})
-    hidden, _ = _resolve(settings, f"Bearer {token}")
-
-    assert hidden == EVERYTHING
-
-
-def test_unknown_exclusive_entry_grants_nothing_and_warns(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    settings = _settings(monkeypatch, org_exclusive=json.dumps({_ORG_ID: ["colours/gray"]}))
-    token = _mint({"org_id": _ORG_ID})
-    response = Response()
-    with capture_logs() as logs:
-        hidden = hidden_early_access(
-            response=response,
-            authorization=f"Bearer {token}",
-            settings=settings,
-            models=_MODELS,
-        )
-
-    assert hidden == EVERYTHING
-    warned = [entry for entry in logs if entry["event"] == "clerk_org_entry_unmatched"]
-    assert [(entry["org_id"], entry["entry"], entry["scope"]) for entry in warned] == [
-        (_ORG_ID, "colours/gray", "exclusive")
-    ]
-    assert not any("Bearer" in str(entry) for entry in logs)
-
-
 def test_coval_org_sees_everything(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = _settings(monkeypatch)
     token = _mint({"org_id": _COVAL_ORG})
@@ -377,7 +240,7 @@ def test_a_mapped_coval_org_gets_only_its_entry(monkeypatch: pytest.MonkeyPatch)
     token = _mint({"org_id": _COVAL_ORG})
     hidden, status = _resolve(settings, f"Bearer {token}")
     assert status == "accepted"
-    assert hidden == {COLORS, OPENAI_RETIRED}
+    assert hidden == {UNMAPPED, OPENAI_RETIRED}
 
 
 def test_a_coval_email_alone_unlocks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -584,4 +447,4 @@ def test_org_grant_for_a_renamed_model_also_sees_its_history(
     )
     token = _mint({"org_id": _ORG_ID})
     hidden, _ = _resolve(settings, f"Bearer {token}")
-    assert hidden == {XAI_2, COLORS, OPENAI_RETIRED}
+    assert hidden == {XAI_2, UNMAPPED, OPENAI_RETIRED}
