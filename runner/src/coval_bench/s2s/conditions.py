@@ -336,15 +336,17 @@ CONDITIONS: dict[str, DatasetMetrics] = {
     },
     # Workflow runs replace the instruction tiers on the board, so they also carry
     # latency, interruption rate and call length for every caller, the noisy tiers
-    # included.
+    # included. Call length anchors them, not the judge: every connected call has
+    # one, so a run the judge missed keeps its other metrics and the judge can be
+    # switched off.
     **{
-        _ingested_id(slug, condition): DatasetMetrics(
-            required=metric,
-            optional=(
-                frozenset({Metric.V2V, Metric.INTERRUPTION_RATE, Metric.CALL_LENGTH})
-                if metric is Metric.WORKFLOW_ADHERENCE
-                else frozenset()
-            ),
+        _ingested_id(slug, condition): (
+            DatasetMetrics(
+                required=Metric.CALL_LENGTH,
+                optional=frozenset({metric, Metric.V2V, Metric.INTERRUPTION_RATE}),
+            )
+            if metric is Metric.WORKFLOW_ADHERENCE
+            else DatasetMetrics(required=metric)
         )
         for slug, metric in ADHERENCE_SLUGS.items()
         for condition in (Condition.CLEAN, *TIERS)

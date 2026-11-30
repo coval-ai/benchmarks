@@ -246,7 +246,8 @@ def daily_scenario(raw: object) -> _ScenarioVersion:
     return _live_version(_DAILY_SCENARIO, raw.get(_DAILY_SCENARIO))
 
 
-DAILY_ANCHOR = ADHERENCE_SLUGS[_DAILY_SCENARIO]
+DAILY_JUDGE = ADHERENCE_SLUGS[_DAILY_SCENARIO]
+DAILY_ANCHOR = Metric.CALL_LENGTH
 
 
 def daily_metrics(scenario: _ScenarioVersion) -> dict[str, tuple[Metric, str]]:
@@ -254,7 +255,7 @@ def daily_metrics(scenario: _ScenarioVersion) -> dict[str, tuple[Metric, str]]:
 
     A name we don't store has no ``collected`` flag, so it is left out and never managed.
     """
-    codes = {"judge": DAILY_ANCHOR, **_PLATFORM_METRICS}
+    codes = {"judge": DAILY_JUDGE, **_PLATFORM_METRICS}
     return {
         name: (codes[name], coval_id)
         for name, coval_id in scenario.metric_ids.items()

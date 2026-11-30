@@ -108,6 +108,8 @@ def test_scenario_dataset_ids_derive_from_the_slug() -> None:
     for slug in conditions.SCENARIO_SLUGS:
         family = conditions.scenario_family(slug)
         adherence = conditions.ADHERENCE_SLUGS.get(slug)
+        if adherence is Metric.WORKFLOW_ADHERENCE:
+            adherence = Metric.CALL_LENGTH
         clean = conditions.dataset_id_for(family, conditions.Condition.CLEAN)
         assert clean is not None
         assert conditions.condition_for(clean).required is (adherence or Metric.V2V)
@@ -131,7 +133,8 @@ def test_adherence_scenarios_fetch_their_judge() -> None:
         for condition in (conditions.Condition.CLEAN, *conditions.TIERS):
             dataset_id = conditions.dataset_id_for(family, condition)
             assert dataset_id is not None
-            assert conditions.condition_for(dataset_id).required is metric
+            anchor = Metric.CALL_LENGTH if metric is Metric.WORKFLOW_ADHERENCE else metric
+            assert conditions.condition_for(dataset_id).required is anchor
             assert conditions.condition_for(dataset_id).fetched == {metric, *extra}
 
 
