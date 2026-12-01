@@ -763,8 +763,8 @@ export interface paths {
          * Get Metrics
          * @description Every metric the caller may see, in code order.
          *
-         *     The public sees public metrics, a partner org also sees partner-level ones, and
-         *     coval staff see every metric with whether it is collected.
+         *     The public sees public metrics, a partner org also sees the partner-level ones shared
+         *     with it, and coval staff see every metric with whether it is collected.
          */
         get: operations["get_metrics_v3_metrics_get"];
         put?: never;
@@ -792,7 +792,9 @@ export interface paths {
          * Update
          * @description Change who sees a metric, whether it is collected, or both. Coval staff only.
          *
-         *     ``visibility`` takes effect on the next request. A ``collected`` change is refused
+         *     ``visibility`` takes effect on the next request. ``shared_with`` names the companies a
+         *     partner-level metric goes to: null is every partner, an empty list is none, and it
+         *     is cleared when the metric leaves the partner level. A ``collected`` change is refused
          *     on a retired metric and on one turned on while the metric it depends on is off. A
          *     change to an S2S metric starts the S2S sync. The daily datasets' anchor metric cannot
          *     be turned off: the fetch writes nothing for a run without it.
@@ -1914,6 +1916,8 @@ export interface components {
             depends_on?: string | null;
             /** Retired */
             retired?: boolean | null;
+            /** Shared With */
+            shared_with?: string[] | null;
         };
         /**
          * MetricPatch
@@ -1924,6 +1928,8 @@ export interface components {
             visibility?: ("public" | "partner" | "coval") | null;
             /** Collected */
             collected?: boolean | null;
+            /** Shared With */
+            shared_with?: string[] | null;
         };
         /**
          * MetricsResponse
