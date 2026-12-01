@@ -98,7 +98,7 @@ be rolled out separately.
 
 Public data endpoints need no auth. Two things do.
 
-**Admin routes** (`/v1/admin/models`, `/v1/admin/pricing`, and the PATCH on a model) accept either proof:
+**Admin routes** (`/v1/admin/models` and the PATCH on a model) accept either proof:
 
 - A Clerk session token with the coval org active. This is what the web admin page sends.
 - A Google identity token for an email in `ADMIN_GOOGLE_EMAILS`. In prod that list is `local.dev_members` in benchmark-infra `envs/prod/humans.tf`, so every dev there can drive the admin API from a shell:

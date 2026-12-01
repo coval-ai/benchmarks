@@ -37,7 +37,6 @@ from coval_bench.api.schemas import (
     ModelPatch,
 )
 from coval_bench.config import Settings
-from coval_bench.db.pricing_store import PricingStore
 from coval_bench.db.registry_store import (
     DuplicateKey,
     ModelChange,
@@ -332,23 +331,6 @@ async def update_model(
         raise HTTPException(404, "no such model")
     before, after = result
     warnings = _rename_warnings(before, after)
-    warnings.extend(await _pricing_rename_warnings(before, after, pool))
     if _changes_daily_s2s(before, after) and not await _start_sync(settings):
         warnings.append(_SYNC_NOT_STARTED)
     return after, warnings
-
-
-async def _pricing_rename_warnings(
-    before: ModelRecord, after: ModelRecord, pool: AsyncConnectionPool[Any]
-) -> list[str]:
-    """The pricing log keys on the natural name, so a rename leaves its rates behind."""
-    old = (before.provider, before.model)
-    if old == (after.provider, after.model):
-        return []
-    count = await PricingStore(pool).count_for((before.modality, before.provider, before.model))
-    if count == 0:
-        return []
-    return [
-        f"{count} pricing recording(s) are filed under {old[0]}/{old[1]}; "
-        f"{after.provider}/{after.model} has no price until one is recorded under its new name"
-    ]
