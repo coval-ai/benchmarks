@@ -5,8 +5,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from psycopg.rows import dict_row
@@ -22,6 +22,16 @@ class Sweep:
     model_id: int
     dataset_id: str
     dataset_version: str
+
+
+@dataclass(frozen=True)
+class Timings:
+    """What a sweep item's provider call measured. The latency query reads these by name."""
+
+    ttft_seconds: float | None = None
+    audio_to_final_seconds: float | None = None
+    ttfs_seconds: float | None = None
+    ttfa_ms: float | None = None
 
 
 @dataclass(frozen=True)
@@ -147,7 +157,7 @@ async def store_result(
     sample_id: str,
     voice: str,
     transcript: str | None,
-    timings: Mapping[str, Any],
+    timings: Timings,
     audio_uri: str | None,
 ) -> int | None:
     """Store an item's result and take the item off the queue.
@@ -159,7 +169,7 @@ async def store_result(
         "sample_id": sample_id,
         "voice": voice,
         "transcript": transcript,
-        "timings": Jsonb(dict(timings)),
+        "timings": Jsonb(asdict(timings)),
         "audio_uri": audio_uri,
     }
     async with pool.connection() as conn, conn.transaction():

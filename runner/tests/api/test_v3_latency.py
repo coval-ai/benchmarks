@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from psycopg.types.json import Jsonb
 
+from coval_bench.db.sweep_store import Timings
 from coval_bench.registries import RegisteredModel
 from coval_bench.registries.benchmarks import Benchmark
 from tests.api.conftest import (
@@ -141,7 +143,7 @@ async def test_an_uncollected_model_with_only_failures_has_no_latency_rows(
     assert down == []
 
 
-def _sweep(conn: Any, model_id: int, timings: list[dict[str, float]], completed: bool) -> None:
+def _sweep(conn: Any, model_id: int, timings: list[Timings], completed: bool) -> None:
     sweep_id = conn.execute(
         "INSERT INTO benchmarks_v2.sweeps"
         " (model_id, model_version, dataset_id, dataset_version, completed_at)"
@@ -152,7 +154,7 @@ def _sweep(conn: Any, model_id: int, timings: list[dict[str, float]], completed:
         conn.execute(
             "INSERT INTO benchmarks_v2.sweep_results (sweep_id, sample_id, timings)"
             " VALUES (%s, %s, %s)",
-            (sweep_id, f"s{n}", Jsonb(timing)),
+            (sweep_id, f"s{n}", Jsonb(asdict(timing))),
         )
 
 
@@ -161,12 +163,12 @@ async def test_sweep_latency_is_cached_between_requests(
 ) -> None:
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
         stt = _model_id(conn, "seed", "stt")
-        _sweep(conn, stt, [{"ttfs_seconds": 0.1}], completed=True)
+        _sweep(conn, stt, [Timings(ttfs_seconds=0.1)], completed=True)
         first = (await client.get("/v3/stt/latency/sweep")).json()["latency"]
         conn.execute(
             "INSERT INTO benchmarks_v2.sweep_results (sweep_id, sample_id, timings)"
             " SELECT id, 'late', %s FROM benchmarks_v2.sweeps",
-            (Jsonb({"ttfs_seconds": 0.9}),),
+            (Jsonb(asdict(Timings(ttfs_seconds=0.9))),),
         )
 
     assert first[0]["sample_count"] == 1
@@ -179,9 +181,9 @@ async def test_sweep_latency_is_percentiles_over_a_models_completed_sweeps(
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
         stt = _model_id(conn, "seed", "stt")
         tts = _model_id(conn, "seed", "tts-a")
-        _sweep(conn, stt, [{"ttfs_seconds": 0.1}, {"ttfs_seconds": 0.3}], completed=True)
-        _sweep(conn, stt, [{"ttfs_seconds": 9.0}], completed=False)
-        _sweep(conn, tts, [{"ttfa_ms": 80.0}], completed=True)
+        _sweep(conn, stt, [Timings(ttfs_seconds=0.1), Timings(ttfs_seconds=0.3)], completed=True)
+        _sweep(conn, stt, [Timings(ttfs_seconds=9.0)], completed=False)
+        _sweep(conn, tts, [Timings(ttfa_ms=80.0)], completed=True)
 
     (swept,) = (await client.get("/v3/stt/latency/sweep")).json()["latency"]
     (spoken,) = (await client.get("/v3/tts/latency/sweep")).json()["latency"]
