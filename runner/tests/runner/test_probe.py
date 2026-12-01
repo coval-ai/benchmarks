@@ -114,7 +114,7 @@ def test_probe_kwargs_bind_to_the_real_runners(runner: Any) -> None:
 async def test_run_probe_closes_http_pools_even_on_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The probe mirrors run_benchmarks: shared HTTP clients close in a finally."""
+    """Shared HTTP clients close in a finally."""
     closed: list[bool] = []
 
     async def fake_close() -> None:

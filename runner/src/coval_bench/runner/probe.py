@@ -106,7 +106,7 @@ async def _run_model(
 
 
 async def _warmup(models: list[RegisteredModel], settings: Settings) -> None:
-    """Run ``Provider.warmup()`` for the selected models, as ``run_benchmarks`` does."""
+    """Run ``Provider.warmup()`` once for each selected model's provider."""
     stt_providers = _get_stt_providers()
     tts_providers = _get_tts_providers()
     classes: set[Any] = set()
