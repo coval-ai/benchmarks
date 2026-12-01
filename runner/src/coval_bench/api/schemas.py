@@ -21,6 +21,7 @@ from coval_bench.api.common import BenchmarkLiteral, StatisticLiteral, WindowLit
 from coval_bench.arena.domains import ArenaDomain
 from coval_bench.db.benchmark_store import RegisteredBenchmark
 from coval_bench.db.company_store import Company
+from coval_bench.db.sweep_store import Timings
 from coval_bench.registries import (
     Architecture,
     Benchmark,
@@ -914,7 +915,7 @@ class SweepItemOut(BaseModel):
     voice: str | None
     status: Literal["done", "queued", "gave_up"]
     transcript: str | None
-    timings: dict[str, Any] | None
+    timings: Timings | None
     audio_uri: str | None
     ran_at: datetime | None
     tries_left: int | None

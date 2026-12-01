@@ -41,7 +41,7 @@ def _half_done_sweep(postgresql: Any) -> int:
         result_id = conn.execute(
             "INSERT INTO benchmarks_v2.sweep_results"
             " (sweep_id, sample_id, transcript, timings, audio_uri)"
-            " VALUES (%s, 'a', 'hello there', '{\"ttft_ms\": 120}', 'gs://bucket/a.wav')"
+            " VALUES (%s, 'a', 'hello there', '{\"ttfs_seconds\": 0.12}', 'gs://bucket/a.wav')"
             " RETURNING id",
             (sweep_id,),
         ).fetchone()[0]
@@ -120,7 +120,12 @@ async def test_coval_sees_each_item_of_a_sweep_whether_or_not_it_ran(
         "voice": None,
         "status": "done",
         "transcript": "hello there",
-        "timings": {"ttft_ms": 120},
+        "timings": {
+            "ttft_seconds": None,
+            "audio_to_final_seconds": None,
+            "ttfs_seconds": 0.12,
+            "ttfa_ms": None,
+        },
         "audio_uri": "gs://bucket/a.wav",
         "tries_left": None,
         "last_error": None,

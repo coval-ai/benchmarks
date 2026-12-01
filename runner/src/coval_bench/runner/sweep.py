@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -40,6 +40,7 @@ from coval_bench.db.registry_store import RegistryStore, _registered
 from coval_bench.db.sweep_store import (
     Score,
     Sweep,
+    Timings,
     complete_sweep,
     open_sweeps,
     queued_count,
@@ -98,7 +99,7 @@ class _Progress:
 @dataclass(frozen=True)
 class _Output:
     transcript: str | None = None
-    timings: dict[str, Any] = field(default_factory=dict)
+    timings: Timings = Timings()
     audio_uri: str | None = None
     error: str | None = None
     status_code: int | None = None
@@ -178,15 +179,15 @@ async def _run_stt(
     offset_ms = clip.speech_end_offset_ms
     return _Output(
         transcript=result.complete_transcript,
-        timings={
-            "ttft_seconds": result.ttft_seconds,
-            "audio_to_final_seconds": final,
-            "ttfs_seconds": (
+        timings=Timings(
+            ttft_seconds=result.ttft_seconds,
+            audio_to_final_seconds=final,
+            ttfs_seconds=(
                 None
                 if final is None or offset_ms is None
                 else compute_ttfs(final, offset_ms / 1000.0)
             ),
-        },
+        ),
         error=result.error or _stt_silent_failure(result),
     )
 
@@ -233,7 +234,7 @@ async def _run_tts(
                 ).synthesize(item.raw.transcript)
     except Exception as exc:
         return _Output(error=_truncate(str(exc) or type(exc).__name__))
-    timings = {"ttfa_ms": result.ttfa_ms}
+    timings = Timings(ttfa_ms=result.ttfa_ms)
     audio_path = result.audio_path
     try:
         if result.error:

@@ -211,7 +211,14 @@ async def test_a_sweep_runs_each_item_once_stores_it_and_completes(
     assert _query(pg_conn, _RESULTS) == [("s1", "hello world"), ("s2", "hello world")]
     assert _query(pg_conn, _QUEUE) == []
     assert _query(pg_conn, "SELECT timings FROM benchmarks_v2.sweep_results LIMIT 1") == [
-        ({"ttft_seconds": 0.2, "audio_to_final_seconds": 0.5, "ttfs_seconds": 0.25},)
+        (
+            {
+                "ttft_seconds": 0.2,
+                "audio_to_final_seconds": 0.5,
+                "ttfs_seconds": 0.25,
+                "ttfa_ms": None,
+            },
+        )
     ]
 
 
