@@ -1,15 +1,7 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""CLI entrypoint for coval-bench.
-
-The ``coval-bench run`` subcommand is the entrypoint for the Cloud Run Job::
-
-    CMD ["python", "-m", "coval_bench", "run"]
-
-It calls :func:`coval_bench.runner.run_benchmarks` and exits non-zero when the
-run status is FAILED.
-"""
+"""CLI entrypoint for coval-bench."""
 
 import asyncio
 import json
@@ -59,60 +51,6 @@ def cli() -> None:
     install_fixture_providers(settings)
 
 
-@cli.command(name="run")
-@click.option(
-    "--kind",
-    type=click.Choice(["stt", "tts", "both"]),
-    default="both",
-    show_default=True,
-    help="Which benchmark(s) to run.",
-)
-@click.option(
-    "--smoke",
-    is_flag=True,
-    default=False,
-    help="Run a single dataset item — for local dev.",
-)
-@click.option(
-    "--source",
-    type=click.Choice(["shared", "dedicated"]),
-    default="shared",
-    show_default=True,
-    help=(
-        "Which endpoints to run: 'shared' is every non-dedicated endpoint "
-        "(official APIs and shared inference); 'dedicated' is only "
-        "dedicated-inference endpoints, which run in their own scheduled job."
-    ),
-)
-@click.option(
-    "--only",
-    "selectors",
-    multiple=True,
-    help="provider/model to run (repeatable); results persist like a scheduled run. "
-    "Defaults the TTS dataset to the board's set unless TTS_DATASET_ID is set.",
-)
-def run(kind: str, smoke: bool, source: str, selectors: tuple[str, ...]) -> None:
-    """Execute one benchmark run — invoked by Cloud Run Job."""
-    from coval_bench.config import get_settings
-    from coval_bench.db.models import RunStatus
-    from coval_bench.runner.orchestrator import RunSummary, run_suite
-
-    settings = get_settings()
-    summaries: list[RunSummary] = asyncio.run(
-        run_suite(
-            settings=settings,
-            benchmark_kind=kind,  # type: ignore[arg-type]
-            smoke=smoke,
-            source=source,  # type: ignore[arg-type]
-            only=frozenset(selectors) or None,
-        )
-    )
-    for summary in summaries:
-        click.echo(summary.model_dump_json())
-    if not summaries or any(s.status == str(RunStatus.FAILED) for s in summaries):
-        raise click.ClickException("run failed")
-
-
 @cli.group()
 def db() -> None:
     """Database management commands."""
@@ -124,7 +62,6 @@ db.add_command(refresh_dashboard_aggregates)
 db.add_command(capture)
 
 
-# Coval-backed workflows use standalone commands rather than a `run --kind` value.
 cli.add_command(fetch_s2s, name="fetch-s2s")
 cli.add_command(check_s2s, name="check-s2s")
 cli.add_command(sync_llm, name="sync-llm")

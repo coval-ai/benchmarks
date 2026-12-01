@@ -5,7 +5,7 @@
 #   docker compose up -d db     # bring up Postgres only
 #   docker compose run --rm migrate
 #   docker compose up api       # FastAPI on http://localhost:8000
-#   docker compose run --rm runner run --smoke --kind tts
+#   docker compose run --rm runner probe-latency --kind tts
 #
 # The `runner` and `migrate` services have profiles so `docker compose up` only
 # starts long-running services (db, api). One-shot commands are invoked via

@@ -84,7 +84,7 @@ cp .env.example .env               # add keys for the providers you want
 docker compose up -d db
 docker compose run --rm migrate
 docker compose up -d api           # http://localhost:8000
-docker compose run --rm runner run --smoke --kind tts
+docker compose run --rm runner probe-latency --kind tts
 ```
 
 To check one model without writing to the database:
