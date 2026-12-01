@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from coval_bench.config import Settings
 
 RegistryPool = AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]]
+MetricShares = dict[str, frozenset[str]]
 
 
 # Columns a PATCH may change. The modality is immutable: it selects the
@@ -273,22 +274,42 @@ class RegistryStore:
 
     async def list_models_and_metric_levels(
         self,
-    ) -> tuple[list[ModelRecord], dict[str, str] | None]:
-        """The roster and each metric's visibility level, read on one connection.
+    ) -> tuple[list[ModelRecord], dict[str, str] | None, MetricShares]:
+        """The roster, each metric's visibility level and who it is shared with, on one connection.
 
-        The levels are ``None`` when they cannot be read, so the roster still loads.
+        The levels are ``None`` when they cannot be read, so the roster still loads. A
+        metric is shared with every partner while the ``shared_with`` column is missing.
         """
         async with self._pool.connection() as conn:
             rows = await self._select_models(conn, "ORDER BY m.id", ())
             try:
-                level_rows = await (
-                    await conn.execute("SELECT code, visibility FROM benchmarks_v2.metrics")
-                ).fetchall()
+                level_rows = await self._select_metric_levels(conn)
             except psycopg.Error:
                 await conn.rollback()
-                return [_record(row) for row in rows], None
+                return [_record(row) for row in rows], None, {}
         levels = {row["code"]: row["visibility"] for row in level_rows}
-        return [_record(row) for row in rows], levels
+        shares = {
+            row["code"]: frozenset(row["shared_with"])
+            for row in level_rows
+            if row.get("shared_with") is not None
+        }
+        return [_record(row) for row in rows], levels, shares
+
+    @staticmethod
+    async def _select_metric_levels(
+        conn: psycopg.AsyncConnection[psycopg.rows.DictRow],
+    ) -> list[psycopg.rows.DictRow]:
+        try:
+            return await (
+                await conn.execute(
+                    "SELECT code, visibility, shared_with FROM benchmarks_v2.metrics"
+                )
+            ).fetchall()
+        except psycopg.errors.UndefinedColumn:
+            await conn.rollback()
+            return await (
+                await conn.execute("SELECT code, visibility FROM benchmarks_v2.metrics")
+            ).fetchall()
 
     async def get_model(self, model_id: int) -> ModelRecord | None:
         async with self._pool.connection() as conn:
@@ -565,10 +586,10 @@ async def fetch_models(pool: RegistryPool) -> list[RegisteredModel]:
 
 async def fetch_models_and_metric_levels(
     pool: RegistryPool,
-) -> tuple[list[tuple[int, RegisteredModel]], dict[str, str] | None]:
-    """Every registered model with its row id, plus each metric's visibility level."""
-    records, levels = await RegistryStore(pool).list_models_and_metric_levels()
-    return [(record.id, _registered(record)) for record in records], levels
+) -> tuple[list[tuple[int, RegisteredModel]], dict[str, str] | None, MetricShares]:
+    """Every registered model with its row id, plus each metric's level and named shares."""
+    records, levels, shares = await RegistryStore(pool).list_models_and_metric_levels()
+    return [(record.id, _registered(record)) for record in records], levels, shares
 
 
 async def fetch_models_with_ids(pool: RegistryPool) -> list[tuple[int, RegisteredModel]]:

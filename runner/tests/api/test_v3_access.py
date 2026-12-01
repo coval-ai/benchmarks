@@ -17,7 +17,7 @@ from httpx import AsyncClient
 from pydantic import SecretStr
 
 from coval_bench.api import clerk
-from coval_bench.api.v3_access import Caller, can_see, coval_only, viewer
+from coval_bench.api.v3_access import Caller, can_see, coval_only, viewer, visible
 from coval_bench.registries import RegisteredModel, Visibility
 from coval_bench.registries.benchmarks import Benchmark
 from tests.api.conftest import (
@@ -261,3 +261,28 @@ async def test_a_route_learns_the_callers_org_and_refuses_in_the_v3_error_shape(
     assert await answer(409) == (409, "conflict")
     assert await answer(412) == (412, "precondition_failed")
     assert await answer(428) == (428, "precondition_required")
+
+
+@pytest.mark.parametrize(
+    ("who", "shared_with", "shown"),
+    [
+        (Caller("accepted", "partner", "acme"), None, True),
+        (Caller("accepted", "partner", "acme"), frozenset({"acme", "globex"}), True),
+        (Caller("accepted", "partner", "acme"), frozenset({"globex"}), False),
+        (Caller("accepted", "partner", "acme"), frozenset(), False),
+        (Caller("accepted", "coval"), frozenset(), True),
+        (Caller("absent"), frozenset({"acme"}), False),
+    ],
+)
+def test_a_partner_metric_goes_only_to_the_companies_it_is_shared_with(
+    who: Caller, shared_with: frozenset[str] | None, shown: bool
+) -> None:
+    sees = visible(
+        who,
+        {1: _unpublished("acme", "m").model_copy(update={"visibility": "public"})},
+        {"TTFT": "partner", "WER": "public"},
+        {} if shared_with is None else {"TTFT": shared_with},
+    )
+
+    assert sees(1, "TTFT") is shown
+    assert sees(1, "WER") is True

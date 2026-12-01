@@ -988,6 +988,7 @@ class MetricOut(BaseModel):
     collected: bool | None = None
     depends_on: str | None = None
     retired: bool | None = None
+    shared_with: list[str] | None = None
 
 
 class MetricsResponse(BaseModel):
@@ -1003,6 +1004,7 @@ class MetricPatch(BaseModel):
 
     visibility: Visibility | None = None
     collected: bool | None = None
+    shared_with: list[str] | None = None
 
 
 class ErrorOut(BaseModel):

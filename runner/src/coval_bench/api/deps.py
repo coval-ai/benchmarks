@@ -26,6 +26,7 @@ from starlette.requests import Request
 from coval_bench.api import clerk, google_auth
 from coval_bench.config import Settings
 from coval_bench.db.registry_store import (
+    MetricShares,
     RegistryStore,
     TagRecord,
     fetch_models_and_metric_levels,
@@ -125,9 +126,12 @@ def get_cache(request: Request) -> TTLCache[Any, Any]:
     return cast("TTLCache[Any, Any]", request.app.state.response_cache)
 
 
+Registry = tuple[list[tuple[int, RegisteredModel]], dict[str, str] | None, MetricShares]
+
+
 async def read_registry(
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
-) -> tuple[list[tuple[int, RegisteredModel]], dict[str, str] | None]:
+) -> Registry:
     """The model roster and metric visibility levels, read fresh on one connection per request.
 
     Deliberately uncached. They decide who may see an embargoed model or a hidden
@@ -146,27 +150,21 @@ async def read_registry(
 
 
 async def get_models(
-    registry: tuple[list[tuple[int, RegisteredModel]], dict[str, str] | None] = Depends(
-        read_registry
-    ),
+    registry: Registry = Depends(read_registry),
 ) -> list[RegisteredModel]:
     """The model roster."""
     return [model for _, model in registry[0]]
 
 
 async def get_models_by_id(
-    registry: tuple[list[tuple[int, RegisteredModel]], dict[str, str] | None] = Depends(
-        read_registry
-    ),
+    registry: Registry = Depends(read_registry),
 ) -> dict[int, RegisteredModel]:
     """The model roster, by row id."""
     return dict(registry[0])
 
 
 async def get_metric_visibility(
-    registry: tuple[list[tuple[int, RegisteredModel]], dict[str, str] | None] = Depends(
-        read_registry
-    ),
+    registry: Registry = Depends(read_registry),
 ) -> dict[str, str]:
     """Each metric's visibility level.
 
@@ -176,6 +174,11 @@ async def get_metric_visibility(
         logger.error("metric_visibility_unavailable")
         raise HTTPException(503, "metric visibility is unavailable")
     return registry[1]
+
+
+async def get_metric_shares(registry: Registry = Depends(read_registry)) -> MetricShares:
+    """The companies each partner-level metric is shared with; a metric left out goes to all."""
+    return registry[2]
 
 
 async def get_proxied_model(

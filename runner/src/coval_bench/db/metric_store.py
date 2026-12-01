@@ -15,7 +15,7 @@ from coval_bench.registries import Visibility
 
 MetricPool = AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]]
 
-_COLUMNS = "code, display_name, visibility, collected"
+_COLUMNS = "code, display_name, visibility, collected, shared_with"
 
 
 class RegisteredMetric(BaseModel):
@@ -23,6 +23,7 @@ class RegisteredMetric(BaseModel):
     display_name: str
     visibility: Visibility
     collected: bool
+    shared_with: list[str] | None = None
 
 
 class MetricStore:
@@ -38,32 +39,46 @@ class MetricStore:
         return [RegisteredMetric.model_validate(dict(row)) for row in rows]
 
     async def update(
-        self, code: str, *, visibility: Visibility | None, collected: bool | None
+        self,
+        code: str,
+        *,
+        visibility: Visibility | None,
+        collected: bool | None,
+        shared_with: list[str] | None = None,
+        set_shared_with: bool = False,
     ) -> tuple[RegisteredMetric, RegisteredMetric] | None:
-        """Change the fields that are given.
+        """Change the fields that are given; ``shared_with`` only with ``set_shared_with``.
 
         Returns the metric before and after, or None when there is no such metric.
         """
         sql = """
             WITH before AS (
-                SELECT code, display_name, visibility, collected
+                SELECT code, display_name, visibility, collected, shared_with
                 FROM benchmarks_v2.metrics WHERE code = %s
                 FOR UPDATE
             )
             UPDATE benchmarks_v2.metrics m
-            SET visibility = COALESCE(%s, m.visibility), collected = COALESCE(%s, m.collected)
+            SET visibility = COALESCE(%s, m.visibility), collected = COALESCE(%s, m.collected),
+                shared_with = CASE WHEN %s THEN %s::text[] ELSE m.shared_with END
             FROM before
             WHERE m.code = before.code
-            RETURNING m.code, m.display_name, m.visibility, m.collected,
-                      before.visibility AS was_visibility, before.collected AS was_collected
+            RETURNING m.code, m.display_name, m.visibility, m.collected, m.shared_with,
+                      before.visibility AS was_visibility, before.collected AS was_collected,
+                      before.shared_with AS was_shared_with
         """
         async with self._pool.connection() as conn:
-            row = await (await conn.execute(sql, (code, visibility, collected))).fetchone()
+            row = await (
+                await conn.execute(sql, (code, visibility, collected, set_shared_with, shared_with))
+            ).fetchone()
         if row is None:
             return None
         after = RegisteredMetric.model_validate(dict(row))
         before = after.model_copy(
-            update={"visibility": row["was_visibility"], "collected": row["was_collected"]}
+            update={
+                "visibility": row["was_visibility"],
+                "collected": row["was_collected"],
+                "shared_with": row["was_shared_with"],
+            }
         )
         return before, after
 

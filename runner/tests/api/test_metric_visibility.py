@@ -88,6 +88,21 @@ async def test_metric_level_decides_who_gets_it_on_every_score_route(
     assert seen == dict.fromkeys(seen, shown)
 
 
+@pytest.mark.parametrize(
+    ("caller", "shown"), [({"org_id": EA_ORG}, False), ({"org_id": COVAL_ORG}, True)]
+)
+async def test_a_metric_shared_with_named_companies_goes_to_staff_only_on_these_routes(
+    client: AsyncClient, postgresql: Any, caller: dict[str, str], shown: bool
+) -> None:
+    await _seed(postgresql, "partner")
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute("UPDATE benchmarks_v2.metrics SET shared_with = '{acme}' WHERE code = 'TTFT'")
+
+    seen = await _where_ttft_shows(client, bearer(**caller))
+
+    assert seen == dict.fromkeys(seen, shown)
+
+
 async def test_a_partner_timeline_is_never_served_to_the_public_from_cache(
     client: AsyncClient, postgresql: Any
 ) -> None:
