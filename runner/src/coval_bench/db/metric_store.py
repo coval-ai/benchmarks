@@ -33,9 +33,22 @@ class MetricStore:
         self._pool = pool
 
     async def metrics(self) -> list[RegisteredMetric]:
-        sql = f"SELECT {_COLUMNS} FROM benchmarks_v2.metrics ORDER BY code"  # noqa: S608
+        """Every metric; ``shared_with`` reads as unset while its column is missing."""
         async with self._pool.connection() as conn:
-            rows = await (await conn.execute(sql)).fetchall()
+            try:
+                rows = await (
+                    await conn.execute(
+                        f"SELECT {_COLUMNS} FROM benchmarks_v2.metrics ORDER BY code"  # noqa: S608
+                    )
+                ).fetchall()
+            except psycopg.errors.UndefinedColumn:
+                await conn.rollback()
+                rows = await (
+                    await conn.execute(
+                        "SELECT code, display_name, visibility, collected"
+                        " FROM benchmarks_v2.metrics ORDER BY code"
+                    )
+                ).fetchall()
         return [RegisteredMetric.model_validate(dict(row)) for row in rows]
 
     async def update(
@@ -49,7 +62,9 @@ class MetricStore:
     ) -> tuple[RegisteredMetric, RegisteredMetric] | None:
         """Change the fields that are given; ``shared_with`` only with ``set_shared_with``.
 
-        Returns the metric before and after, or None when there is no such metric.
+        A metric that ends up below or above the partner level loses its list in the same
+        statement, so two writes at once can't leave a list on one. Returns the metric
+        before and after, or None when there is no such metric.
         """
         sql = """
             WITH before AS (
@@ -59,7 +74,11 @@ class MetricStore:
             )
             UPDATE benchmarks_v2.metrics m
             SET visibility = COALESCE(%s, m.visibility), collected = COALESCE(%s, m.collected),
-                shared_with = CASE WHEN %s THEN %s::text[] ELSE m.shared_with END
+                shared_with = CASE
+                    WHEN COALESCE(%s, m.visibility) <> 'partner' THEN NULL
+                    WHEN %s THEN %s::text[]
+                    ELSE m.shared_with
+                END
             FROM before
             WHERE m.code = before.code
             RETURNING m.code, m.display_name, m.visibility, m.collected, m.shared_with,
@@ -68,7 +87,9 @@ class MetricStore:
         """
         async with self._pool.connection() as conn:
             row = await (
-                await conn.execute(sql, (code, visibility, collected, set_shared_with, shared_with))
+                await conn.execute(
+                    sql, (code, visibility, collected, visibility, set_shared_with, shared_with)
+                )
             ).fetchone()
         if row is None:
             return None

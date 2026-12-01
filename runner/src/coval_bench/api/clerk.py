@@ -203,6 +203,16 @@ def allowed_pairs(
     return frozenset()
 
 
+def org_providers(authorization: str | None, settings: Settings) -> frozenset[str]:
+    """The providers the caller's org is mapped to, whole or by one model; empty for none."""
+    claims = bearer_claims(authorization, settings)
+    org_id = claims.get("org_id") if claims else None
+    if not isinstance(org_id, str) or settings.clerk_org_providers is None:
+        return frozenset()
+    entries = _parse_org_entries(settings.clerk_org_providers).get(org_id) or ()
+    return frozenset(entry.partition("/")[0] for entry in entries)
+
+
 def caller_level(authorization: str | None, settings: Settings) -> CallerLevel:
     """Who is asking: a mapped org is a partner, even for coval staff.
 

@@ -138,16 +138,20 @@ def visible_metrics(
 
     An allowlist, so a code with no row in the metrics table is never served.
     Depends on ``hidden_early_access`` so a route cannot filter metrics per
-    caller without also getting that caller's cache headers. These routes don't know
-    a partner's company, so a metric shared with named companies goes to staff only.
+    caller without also getting that caller's cache headers. A partner-level metric
+    shared with named companies goes to a partner only when its org's provider is named.
     """
     level: clerk.CallerLevel = (
         "public"
         if authorization is None or settings.clerk_issuer is None
         else clerk.caller_level(authorization, settings)
     )
+    providers = clerk.org_providers(authorization, settings) if level == "partner" else frozenset()
     return frozenset(
         code
         for code, shown in visibility.items()
-        if shown in _VISIBLE_TO[level] and (level == "coval" or code not in shares)
+        if shown in _VISIBLE_TO[level]
+        and (
+            level == "coval" or shown != "partner" or code not in shares or providers & shares[code]
+        )
     )

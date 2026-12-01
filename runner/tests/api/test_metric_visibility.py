@@ -89,18 +89,39 @@ async def test_metric_level_decides_who_gets_it_on_every_score_route(
 
 
 @pytest.mark.parametrize(
-    ("caller", "shown"), [({"org_id": EA_ORG}, False), ({"org_id": COVAL_ORG}, True)]
+    ("shared_with", "caller", "shown"),
+    [
+        ("{acme}", {"org_id": EA_ORG}, True),
+        ("{globex,acme}", {"org_id": EA_ORG}, True),
+        ("{globex}", {"org_id": EA_ORG}, False),
+        ("{}", {"org_id": EA_ORG}, False),
+        ("{globex}", {"org_id": COVAL_ORG}, True),
+    ],
 )
-async def test_a_metric_shared_with_named_companies_goes_to_staff_only_on_these_routes(
-    client: AsyncClient, postgresql: Any, caller: dict[str, str], shown: bool
+async def test_a_shared_metric_reaches_only_the_named_providers_on_these_routes(
+    client: AsyncClient, postgresql: Any, shared_with: str, caller: dict[str, str], shown: bool
 ) -> None:
     await _seed(postgresql, "partner")
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
-        conn.execute("UPDATE benchmarks_v2.metrics SET shared_with = '{acme}' WHERE code = 'TTFT'")
+        conn.execute(
+            "UPDATE benchmarks_v2.metrics SET shared_with = %s WHERE code = 'TTFT'", (shared_with,)
+        )
 
     seen = await _where_ttft_shows(client, bearer(**caller))
 
     assert seen == dict.fromkeys(seen, shown)
+
+
+async def test_a_leftover_list_does_not_hide_a_public_metric(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    await _seed(postgresql, "public")
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute("UPDATE benchmarks_v2.metrics SET shared_with = '{acme}' WHERE code = 'TTFT'")
+
+    seen = await _where_ttft_shows(client, {})
+
+    assert seen == dict.fromkeys(seen, True)
 
 
 async def test_a_partner_timeline_is_never_served_to_the_public_from_cache(

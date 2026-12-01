@@ -69,12 +69,22 @@ async def get_metrics(
 ) -> MetricsResponse:
     """Every metric the caller may see, in code order.
 
-    The public sees public metrics, a partner org also sees partner-level ones, and
-    coval staff see every metric with whether it is collected.
+    The public sees public metrics, a partner org also sees the partner-level ones shared
+    with it, and coval staff see every metric with whether it is collected.
     """
     metrics = await _guarded(MetricStore(pool).metrics())
     return MetricsResponse(
-        metrics=[_out(m, who) for m in metrics if m.visibility in _VISIBLE_TO[who.level]]
+        metrics=[
+            _out(m, who)
+            for m in metrics
+            if m.visibility in _VISIBLE_TO[who.level]
+            and (
+                who.level == "coval"
+                or m.visibility != "partner"
+                or m.shared_with is None
+                or who.company in m.shared_with
+            )
+        ]
     )
 
 
@@ -114,7 +124,7 @@ async def update(
             raise HTTPException(400, refusal)
     level = body.visibility or current[code].visibility
     shared_with = body.shared_with
-    if sharing and level != "partner":
+    if shared_with is not None and level != "partner":
         raise HTTPException(400, "shared_with applies to a partner-level metric")
     if sharing and shared_with is not None:
         known = {company.slug for company in await _guarded(CompanyStore(pool).companies())}
@@ -128,7 +138,7 @@ async def update(
             visibility=body.visibility,
             collected=body.collected,
             shared_with=shared_with,
-            set_shared_with=sharing or level != "partner",
+            set_shared_with=sharing,
         )
     )
     if changed is None:
