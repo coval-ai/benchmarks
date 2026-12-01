@@ -576,6 +576,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Admin Run
+         * @description Start one S2S model on one test set, on the personas, metrics and cases named.
+         */
+        post: operations["start_admin_run_v1_admin_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v3/companies": {
         parameters: {
             query?: never;
@@ -1460,6 +1480,47 @@ export interface components {
             superseded: boolean;
         };
         /**
+         * AdminRunCreate
+         * @description One run to start. A list left out means everything the test set lists.
+         */
+        AdminRunCreate: {
+            /** Model Id */
+            model_id: number;
+            /** Test Set */
+            test_set: string;
+            /** Personas */
+            personas?: string[] | null;
+            /** Metrics */
+            metrics?: string[] | null;
+            /** Test Cases */
+            test_cases?: string[] | null;
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+        };
+        /**
+         * AdminRunOut
+         * @description The run that was started. ``test_cases`` is null when the test set's own apply.
+         */
+        AdminRunOut: {
+            /** Execution */
+            execution: string;
+            /** Model */
+            model: string;
+            /** Test Set */
+            test_set: string;
+            /** Personas */
+            personas: string[];
+            /** Metrics */
+            metrics: string[];
+            /** Test Cases */
+            test_cases: string[] | null;
+            /** Started By */
+            started_by: string | null;
+        };
+        /**
          * AggregatesByDatasetResponse
          * @description Response schema for GET /v1/results/aggregates/by-dataset.
          *
@@ -1765,7 +1826,7 @@ export interface components {
              * @default default
              * @enum {string}
              */
-            statistic: "default" | "p50" | "p90" | "p95" | "p100";
+            statistic: "default" | "p25" | "p50" | "p75" | "p90" | "p95" | "p100";
             /**
              * Unit
              * @default milliseconds
@@ -4021,6 +4082,41 @@ export interface operations {
             };
         };
     };
+    start_admin_run_v1_admin_runs_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_companies_v3_companies_get: {
         parameters: {
             query?: never;
@@ -4377,7 +4473,7 @@ export interface operations {
             query: {
                 metric: "TTFT" | "TTFS" | "TTFA";
                 window?: "24h" | "7d" | "30d";
-                statistic?: "default" | "p50" | "p90" | "p95" | "p100";
+                statistic?: "default" | "p25" | "p50" | "p75" | "p90" | "p95" | "p100";
             };
             header?: {
                 authorization?: string | null;
