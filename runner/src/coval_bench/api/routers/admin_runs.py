@@ -28,7 +28,13 @@ from coval_bench.config import Settings
 from coval_bench.db.registry_store import RegistryStore
 from coval_bench.registries import Benchmark
 from coval_bench.registries.models import Architecture, Orchestration
-from coval_bench.s2s.corral_start import CorralStartError, corral_args, start_corral
+from coval_bench.s2s.corral_start import (
+    CorralStartError,
+    catalog_models,
+    corral_args,
+    running_execution,
+    start_corral,
+)
 from coval_bench.s2s.run_plan import JUDGE, RunPlan, run_plan
 from coval_bench.s2s.scenario_map import read_scenario_map
 
@@ -50,6 +56,7 @@ class AdminRunCreate(BaseModel):
     personas: list[str] | None = Field(default=None, min_length=1)
     metrics: list[str] | None = Field(default=None, min_length=1)
     test_cases: list[str] | None = Field(default=None, min_length=1)
+    force: bool = False
 
 
 class AdminRunOut(BaseModel):
@@ -103,6 +110,23 @@ async def _plan(test_set: str, settings: Settings) -> RunPlan:
     return plan
 
 
+async def _block_duplicate(job: str, model: str, test_set: str) -> None:
+    """409 while the same model is still running on the same test set; ``force`` skips this."""
+    try:
+        running = await asyncio.wait_for(
+            asyncio.to_thread(running_execution, job, model, test_set), timeout=_START_TIMEOUT_S
+        )
+    except (TimeoutError, CorralStartError) as exc:
+        raise HTTPException(
+            502, "could not check whether this run is already going; pass force to start anyway"
+        ) from exc
+    if running is not None:
+        raise HTTPException(
+            409,
+            f"{model} is already running on {test_set} as {running}; pass force to start another",
+        )
+
+
 @router.post("/admin/runs", response_model=AdminRunOut, status_code=202)
 async def start_admin_run(
     body: AdminRunCreate,
@@ -131,6 +155,13 @@ async def start_admin_run(
     if body.metrics is not None and JUDGE in plan.metrics and JUDGE not in body.metrics:
         raise HTTPException(422, f"{plan.test_set} runs are only stored with its {JUDGE} metric")
     model, prompt_from = _corral_model(plan, record.provider, record.model)
+    if not body.force:
+        catalog = await asyncio.to_thread(catalog_models)
+        if catalog is not None and model not in catalog:
+            raise HTTPException(
+                404, f"Corral's catalog has no {model}; pass force to start it anyway"
+            )
+        await _block_duplicate(job, model, plan.test_set)
     args = corral_args(
         model=model,
         test_set=plan.test_set,

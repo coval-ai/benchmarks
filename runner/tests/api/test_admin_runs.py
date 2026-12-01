@@ -60,6 +60,8 @@ def started(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, li
 
     monkeypatch.setattr(admin_runs, "start_corral", _start)
     monkeypatch.setattr(admin_runs, "read_scenario_map", lambda uri: _MAP)
+    monkeypatch.setattr(admin_runs, "running_execution", lambda job, model, test_set: None)
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: None)
     return starts
 
 
@@ -327,3 +329,82 @@ async def test_a_start_that_hangs_is_a_bad_gateway(
     monkeypatch.setattr(admin_runs, "start_corral", _hang)
     response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
     assert response.status_code == 502
+    assert response.json()["detail"] == "Cloud Run did not answer in time; the run may have started"
+
+
+async def test_a_run_already_going_is_a_conflict(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[tuple[str, str, str]] = []
+
+    def _running(job: str, model: str, test_set: str) -> str:
+        asked.append((job, model, test_set))
+        return "harness-old99"
+
+    monkeypatch.setattr(admin_runs, "running_execution", _running)
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
+    assert response.status_code == 409
+    assert response.json()["detail"] == (
+        "acme/talk-2 is already running on desk.v1 as harness-old99; pass force to start another"
+    )
+    assert asked == [(_JOB, "acme/talk-2", "desk.v1")]
+    assert started == []
+
+
+async def test_force_starts_without_looking_for_a_run_already_going(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _never(job: str, model: str, test_set: str) -> str:
+        raise AssertionError("force must not look")
+
+    monkeypatch.setattr(admin_runs, "running_execution", _never)
+    response = await _start_run(
+        client, model_id=await _model(client), test_set="desk.v1", force=True
+    )
+    assert response.status_code == 202
+    assert len(started) == 1
+
+
+async def test_a_check_that_fails_starts_nothing(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fail(job: str, model: str, test_set: str) -> str:
+        raise CorralStartError("could not check whether this run is already going")
+
+    monkeypatch.setattr(admin_runs, "running_execution", _fail)
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
+    assert response.status_code == 502
+    assert "pass force to start anyway" in response.json()["detail"]
+    assert started == []
+
+
+async def test_a_model_outside_the_harness_catalog_is_not_found(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/base-1"}))
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
+    assert response.status_code == 404
+    assert response.json()["detail"] == (
+        "Corral's catalog has no acme/talk-2; pass force to start it anyway"
+    )
+    assert started == []
+
+
+async def test_force_starts_a_model_outside_the_harness_catalog(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/base-1"}))
+    response = await _start_run(
+        client, model_id=await _model(client), test_set="desk.v1", force=True
+    )
+    assert response.status_code == 202
+    assert len(started) == 1
+
+
+async def test_a_model_in_the_harness_catalog_starts(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/talk-2"}))
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
+    assert response.status_code == 202
+    assert len(started) == 1
