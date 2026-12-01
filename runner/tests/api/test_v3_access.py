@@ -133,7 +133,7 @@ async def test_a_models_level_is_not_taken_from_its_namesake_in_another_modality
     assert EA_PROVIDER in {row["provider"] for row in tts}
 
 
-async def test_a_partner_level_metric_shows_only_on_the_callers_own_models(
+async def test_a_partner_level_metric_shows_on_public_models_and_the_callers_own(
     client: AsyncClient, postgresql: Any
 ) -> None:
     add_models(
@@ -152,7 +152,13 @@ async def test_a_partner_level_metric_shows_only_on_the_callers_own_models(
         conn.execute("UPDATE benchmarks_v2.metrics SET visibility = 'partner'")
 
     assert await _providers(client, None) == set()
-    assert await _providers(client, LINKED) == {EA_PROVIDER}
+    assert await _providers(client, LINKED) > {EA_PROVIDER}
+    assert await _providers(client, COVAL_ORG) > {EA_PROVIDER}
+
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute("UPDATE benchmarks_v2.metrics SET shared_with = '{rival}'")
+
+    assert await _providers(client, LINKED) == set()
     assert await _providers(client, COVAL_ORG) > {EA_PROVIDER}
 
 
@@ -269,6 +275,8 @@ async def test_a_route_learns_the_callers_org_and_refuses_in_the_v3_error_shape(
         (Caller("accepted", "partner", "acme"), None, True),
         (Caller("accepted", "partner", "acme"), frozenset({"acme", "globex"}), True),
         (Caller("accepted", "partner", "acme"), frozenset({"globex"}), False),
+        (Caller("accepted", "partner", "globex"), frozenset({"globex"}), True),
+        (Caller("accepted", "partner", "globex"), None, True),
         (Caller("accepted", "partner", "acme"), frozenset(), False),
         (Caller("accepted", "coval"), frozenset(), True),
         (Caller("absent"), frozenset({"acme"}), False),
