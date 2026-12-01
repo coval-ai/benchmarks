@@ -43,8 +43,8 @@ docker compose up -d db          # Postgres on :5432
 docker compose run --rm migrate  # alembic upgrade head
 docker compose up -d api         # FastAPI on http://localhost:8000
 
-# Trigger a single-item benchmark run (writes to the local Postgres):
-docker compose run --rm runner run --smoke --kind tts
+# Probe every collected TTS model once (writes to the local Postgres):
+docker compose run --rm runner probe-latency --kind tts
 
 # Probe one TTS provider without DB writes:
 docker compose run --rm runner tts-smoke \
