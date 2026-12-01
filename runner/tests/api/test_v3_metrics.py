@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import psycopg
 import pytest
 from httpx import AsyncClient
 
@@ -14,7 +15,7 @@ from coval_bench.api.routers import v3_metrics
 from coval_bench.config import Settings
 from coval_bench.s2s.conditions import condition_for
 from coval_bench.s2s.scenario_map import DAILY_ANCHOR, DAILY_JUDGE
-from tests.api.conftest import COVAL_ORG, bearer
+from tests.api.conftest import COVAL_ORG, _make_db_url, bearer
 
 URL = "/v3/metrics"
 ACME_ORG = "org_acme"
@@ -51,6 +52,7 @@ async def test_each_caller_lists_the_metrics_it_may_see(client: AsyncClient) -> 
         "collected": None,
         "depends_on": None,
         "retired": None,
+        "shared_with": None,
     }
 
     partner = await _listed(client, _acme())
@@ -85,6 +87,7 @@ async def test_only_staff_change_a_metric(client: AsyncClient) -> None:
         "collected": False,
         "depends_on": None,
         "retired": False,
+        "shared_with": None,
     }
 
     both = await client.patch(
@@ -146,6 +149,49 @@ async def test_a_dependent_metric_turns_on_only_while_its_parent_is_on(
     assert await switch("TTFA", False) == 200
     assert await switch("TTFARoundtrip", False) == 200
     assert await switch("TTFARoundtrip", True) == 400
+
+
+async def test_staff_share_a_partner_metric_with_named_companies(client: AsyncClient) -> None:
+    for slug in ("acme", "globex"):
+        await client.post("/v3/companies", json={"slug": slug, "name": slug}, headers=_staff())
+
+    async def patch(body: dict[str, Any]) -> tuple[int, Any]:
+        response = await client.patch(f"{URL}/TTFA", json=body, headers=_staff())
+        return response.status_code, response.json().get("shared_with")
+
+    assert await patch({"shared_with": ["acme"]}) == (400, None)
+    assert await patch({"visibility": "public", "shared_with": None}) == (200, None)
+    assert await patch({"visibility": "partner", "shared_with": ["nobody"]}) == (400, None)
+
+    assert await patch({"visibility": "partner", "shared_with": ["globex", "acme", "acme"]}) == (
+        200,
+        ["acme", "globex"],
+    )
+    assert await patch({"collected": True}) == (200, ["acme", "globex"])
+    assert await patch({"shared_with": []}) == (200, [])
+    assert await patch({"shared_with": None}) == (200, None)
+
+    await client.put("/v3/companies/acme/org", json={"org_id": ACME_ORG}, headers=_staff())
+    assert await patch({"shared_with": ["globex"]}) == (200, ["globex"])
+    assert "TTFA" not in await _listed(client, _acme())
+    assert await patch({"shared_with": ["acme"]}) == (200, ["acme"])
+    assert "TTFA" in await _listed(client, _acme())
+
+    assert await patch({"visibility": "coval"}) == (200, None)
+    assert "TTFA" not in await _listed(client, _acme())
+    assert await patch({"visibility": "partner"}) == (200, None)
+
+
+async def test_metrics_still_list_before_the_shared_with_column_exists(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute("ALTER TABLE benchmarks_v2.metrics DROP COLUMN shared_with")
+
+    staff = await _listed(client, _staff())
+
+    assert staff["WER"]["shared_with"] is None
+    assert "WER" in await _listed(client, None)
 
 
 async def test_the_daily_anchor_stays_collected(client: AsyncClient) -> None:

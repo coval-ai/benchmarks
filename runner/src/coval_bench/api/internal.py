@@ -20,7 +20,12 @@ from collections.abc import Sequence
 from fastapi import Depends, Header, Response
 
 from coval_bench.api import clerk
-from coval_bench.api.deps import get_metric_visibility, get_models, get_settings
+from coval_bench.api.deps import (
+    get_metric_shares,
+    get_metric_visibility,
+    get_models,
+    get_settings,
+)
 from coval_bench.config import Settings
 from coval_bench.registries import RegisteredModel
 
@@ -126,17 +131,27 @@ def visible_metrics(
     authorization: str | None = Header(default=None),
     settings: Settings = Depends(get_settings),
     visibility: dict[str, str] = Depends(get_metric_visibility),
+    shares: dict[str, frozenset[str]] = Depends(get_metric_shares),
     _cache_headers: frozenset[tuple[str, str]] = Depends(hidden_early_access),
 ) -> frozenset[str]:
     """The only metric codes this caller's responses may contain.
 
     An allowlist, so a code with no row in the metrics table is never served.
     Depends on ``hidden_early_access`` so a route cannot filter metrics per
-    caller without also getting that caller's cache headers.
+    caller without also getting that caller's cache headers. A partner-level metric
+    shared with named companies goes to a partner only when its org's provider is named.
     """
     level: clerk.CallerLevel = (
         "public"
         if authorization is None or settings.clerk_issuer is None
         else clerk.caller_level(authorization, settings)
     )
-    return frozenset(code for code, shown in visibility.items() if shown in _VISIBLE_TO[level])
+    providers = clerk.org_providers(authorization, settings) if level == "partner" else frozenset()
+    return frozenset(
+        code
+        for code, shown in visibility.items()
+        if shown in _VISIBLE_TO[level]
+        and (
+            level == "coval" or shown != "partner" or code not in shares or providers & shares[code]
+        )
+    )

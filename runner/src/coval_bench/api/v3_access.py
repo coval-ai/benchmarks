@@ -13,7 +13,7 @@ table on each request, so a change takes effect at once.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, cast
+from typing import Any, Literal, Protocol
 
 import psycopg
 from fastapi import Depends, Header, HTTPException, Response
@@ -22,6 +22,7 @@ from psycopg_pool import AsyncConnectionPool
 from coval_bench.api import clerk
 from coval_bench.api.deps import (
     bearer_token,
+    get_metric_shares,
     get_metric_visibility,
     get_models_by_id,
     get_pool,
@@ -149,18 +150,31 @@ def visible(
     who: Caller = Depends(viewer),
     models: dict[int, RegisteredModel] = Depends(get_models_by_id),
     metric_levels: dict[str, str] = Depends(get_metric_visibility),
+    metric_shares: dict[str, frozenset[str]] = Depends(get_metric_shares),
 ) -> Sees:
     """A check of whether this caller may see a model's result for a metric.
 
-    A result takes the strictest level of its model, its metric and, when it has one,
-    its benchmark. A metric with no row in the metrics table is served to no one.
+    The caller must be able to see the model and its benchmark: public ones, and its own
+    company's at the partner level. It must also be able to see the metric: a public one,
+    or a partner-level one that is shared with every partner or names its company. So a
+    partner sees a shared metric on its own models and on every public model. A metric
+    with no row in the metrics table is served to no one.
     """
 
     def sees(model_id: int, metric: str, benchmark: Visibility = "public") -> bool:
         model = models.get(model_id)
         if model is None or metric not in metric_levels:
             return False
-        level = strictest(model.visibility, cast("Visibility", metric_levels[metric]), benchmark)
-        return can_see(who, level, model.provider)
+        if not can_see(who, strictest(model.visibility, benchmark), model.provider):
+            return False
+        metric_level = metric_levels[metric]
+        if metric_level == "public" or who.level == "coval":
+            return True
+        shared_with = metric_shares.get(metric)
+        return (
+            metric_level == "partner"
+            and who.level == "partner"
+            and (shared_with is None or who.company in shared_with)
+        )
 
     return sees

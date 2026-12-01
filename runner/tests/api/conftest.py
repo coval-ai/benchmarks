@@ -498,6 +498,11 @@ def _load_schema(**connect_kwargs: Any) -> None:
         )
         with patch.object(metric_collected, "op", SimpleNamespace(execute=conn.execute)):
             metric_collected.upgrade()
+        metric_shared_with = import_module(
+            "coval_bench.db.migrations.versions.20261130_0074_metric_shared_with"
+        )
+        with patch.object(metric_shared_with, "op", SimpleNamespace(execute=conn.execute)):
+            metric_shared_with.upgrade()
         # Pricing log (mirrors migration 20260903_0027).
         conn.execute("""
             CREATE TABLE IF NOT EXISTS benchmarks_v2.pricing_rates (

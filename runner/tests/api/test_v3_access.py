@@ -17,7 +17,7 @@ from httpx import AsyncClient
 from pydantic import SecretStr
 
 from coval_bench.api import clerk
-from coval_bench.api.v3_access import Caller, can_see, coval_only, viewer
+from coval_bench.api.v3_access import Caller, can_see, coval_only, viewer, visible
 from coval_bench.registries import RegisteredModel, Visibility
 from coval_bench.registries.benchmarks import Benchmark
 from tests.api.conftest import (
@@ -133,7 +133,7 @@ async def test_a_models_level_is_not_taken_from_its_namesake_in_another_modality
     assert EA_PROVIDER in {row["provider"] for row in tts}
 
 
-async def test_a_partner_level_metric_shows_only_on_the_callers_own_models(
+async def test_a_partner_level_metric_shows_on_public_models_and_the_callers_own(
     client: AsyncClient, postgresql: Any
 ) -> None:
     add_models(
@@ -152,7 +152,13 @@ async def test_a_partner_level_metric_shows_only_on_the_callers_own_models(
         conn.execute("UPDATE benchmarks_v2.metrics SET visibility = 'partner'")
 
     assert await _providers(client, None) == set()
-    assert await _providers(client, LINKED) == {EA_PROVIDER}
+    assert await _providers(client, LINKED) > {EA_PROVIDER}
+    assert await _providers(client, COVAL_ORG) > {EA_PROVIDER}
+
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute("UPDATE benchmarks_v2.metrics SET shared_with = '{rival}'")
+
+    assert await _providers(client, LINKED) == set()
     assert await _providers(client, COVAL_ORG) > {EA_PROVIDER}
 
 
@@ -261,3 +267,30 @@ async def test_a_route_learns_the_callers_org_and_refuses_in_the_v3_error_shape(
     assert await answer(409) == (409, "conflict")
     assert await answer(412) == (412, "precondition_failed")
     assert await answer(428) == (428, "precondition_required")
+
+
+@pytest.mark.parametrize(
+    ("who", "shared_with", "shown"),
+    [
+        (Caller("accepted", "partner", "acme"), None, True),
+        (Caller("accepted", "partner", "acme"), frozenset({"acme", "globex"}), True),
+        (Caller("accepted", "partner", "acme"), frozenset({"globex"}), False),
+        (Caller("accepted", "partner", "globex"), frozenset({"globex"}), True),
+        (Caller("accepted", "partner", "globex"), None, True),
+        (Caller("accepted", "partner", "acme"), frozenset(), False),
+        (Caller("accepted", "coval"), frozenset(), True),
+        (Caller("absent"), frozenset({"acme"}), False),
+    ],
+)
+def test_a_partner_metric_goes_only_to_the_companies_it_is_shared_with(
+    who: Caller, shared_with: frozenset[str] | None, shown: bool
+) -> None:
+    sees = visible(
+        who,
+        {1: _unpublished("acme", "m").model_copy(update={"visibility": "public"})},
+        {"TTFT": "partner", "WER": "public"},
+        {} if shared_with is None else {"TTFT": shared_with},
+    )
+
+    assert sees(1, "TTFT") is shown
+    assert sees(1, "WER") is True
