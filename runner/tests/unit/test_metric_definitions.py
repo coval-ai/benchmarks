@@ -120,6 +120,15 @@ def test_visibility_hides_internal_metrics_and_new_ones(
     } == {"SemDistMiniLM", "JudgeJev", "ExpectedBehaviorAdherence"}
     with pytest.raises(psycopg.errors.CheckViolation), metric_pg.transaction():
         metric_pg.execute("UPDATE benchmarks_v2.metrics SET visibility = 'secret'")
+    assert metric_pg.execute(
+        "SELECT count(*) FROM benchmarks_v2.metrics WHERE shared_with IS NOT NULL"
+    ).fetchone() == (0,)
+    metric_pg.execute(
+        "UPDATE benchmarks_v2.metrics SET shared_with = '{acme,globex}' WHERE code = 'Fresh'"
+    )
+    assert metric_pg.execute(
+        "SELECT shared_with FROM benchmarks_v2.metrics WHERE code = 'Fresh'"
+    ).fetchone() == (["acme", "globex"],)
 
 
 def test_bucket_foreign_key_and_version_variant_identity(
