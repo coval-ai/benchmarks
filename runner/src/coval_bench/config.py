@@ -207,7 +207,6 @@ class Settings(BaseSettings):
     fluxions_api_key: SecretStr | None = None
     deepdub_api_key: SecretStr | None = None
     zoom_api_key: SecretStr | None = None
-    zoom_api_secret: SecretStr | None = None
     meta_api_key: SecretStr | None = None
     krisp_api_key: SecretStr | None = None
     saidwire_api_key: SecretStr | None = None

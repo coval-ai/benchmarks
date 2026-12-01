@@ -15,17 +15,12 @@ import json
 from typing import Any
 from unittest.mock import patch
 
-import jwt
 import pytest
-from pydantic import SecretStr
 
 from coval_bench.config import Settings
 from coval_bench.providers.stt.zoom import ZoomSTTProvider
 from tests.providers.fakes import fake_connect
 from tests.providers.stt.conftest import make_settings
-
-_TEST_SECRET = "test-secret-zoom-0000000000000000"  # noqa: S105 - not a real credential
-
 
 _SUCCESS_EVENTS: list[Any] = [
     {
@@ -169,11 +164,9 @@ async def test_zoom_fatal_error_stops_the_send(
     assert json.dumps({"type": "session.close"}) not in sent
 
 
-def test_zoom_requires_both_credentials() -> None:
+def test_zoom_requires_its_key() -> None:
     with pytest.raises(ValueError, match="zoom_api_key is required"):
         ZoomSTTProvider(make_settings(zoom_api_key=None))
-    with pytest.raises(ValueError, match="zoom_api_secret is required"):
-        ZoomSTTProvider(make_settings(zoom_api_secret=None))
 
 
 @pytest.mark.asyncio
@@ -191,18 +184,22 @@ async def test_zoom_rejects_non_16k_mono_pcm16(stt_settings: Settings) -> None:
     assert result.error is not None and "mono" in result.error
 
 
-def test_zoom_jwt_claims() -> None:
-    settings = make_settings(zoom_api_secret=SecretStr(_TEST_SECRET))
-    provider = ZoomSTTProvider(settings)
-    assert settings.zoom_api_key is not None
+@pytest.mark.asyncio
+async def test_zoom_sends_its_key_as_the_bearer_token(
+    stt_settings: Settings, audio_pcm_bytes: bytes
+) -> None:
+    assert stt_settings.zoom_api_key is not None
 
-    claims = jwt.decode(
-        provider._auth_token(),
-        _TEST_SECRET,
-        algorithms=["HS256"],
-        issuer=settings.zoom_api_key.get_secret_value(),
-    )
-    assert claims["exp"] - claims["iat"] == 7200
+    with patch(
+        "coval_bench.providers.stt._streaming.ws_client.connect",
+        return_value=fake_connect(_SUCCESS_EVENTS, []),
+    ) as connect:
+        await ZoomSTTProvider(stt_settings).measure_ttft(
+            audio_data=audio_pcm_bytes, channels=1, sample_width=2, sample_rate=16000
+        )
+
+    key = stt_settings.zoom_api_key.get_secret_value()
+    assert connect.call_args.kwargs["additional_headers"] == {"Authorization": f"Bearer {key}"}
 
 
 @pytest.mark.asyncio
