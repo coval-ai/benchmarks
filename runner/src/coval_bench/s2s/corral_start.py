@@ -1,11 +1,13 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Start one S2S run on the private Corral job."""
+"""Start one S2S run on the private Corral job, and see what it is already running."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Sequence
+from typing import Any
 
 import httpx
 import structlog
@@ -14,6 +16,13 @@ logger = structlog.get_logger("coval_bench.s2s.corral_start")
 
 RUN_SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 START_TIMEOUT_S = 10.0
+LIST_TIMEOUT_S = 10.0
+LIST_MAX_PAGES = 10
+CATALOG_URL = "https://raw.githubusercontent.com/coval-ai/corral/main/src/corral/models/s2s.json"
+CATALOG_TIMEOUT_S = 5.0
+CATALOG_TTL_S = 600.0
+
+_catalog: dict[str, tuple[float, frozenset[str]]] = {}
 
 
 class CorralStartError(Exception):
@@ -41,19 +50,36 @@ def corral_args(
     return args
 
 
-def start_corral(job: str, args: Sequence[str]) -> str:
-    """Ask Cloud Run to start ``job`` (a full job resource name) with ``args``; the execution."""
-    try:
-        import google.auth
-        import google.auth.transport.requests
+def _token() -> str:
+    import google.auth
+    import google.auth.transport.requests
 
-        credentials, _ = google.auth.default(scopes=[RUN_SCOPE])
-        credentials.refresh(google.auth.transport.requests.Request())  # type: ignore[no-untyped-call]
+    credentials, _ = google.auth.default(scopes=[RUN_SCOPE])
+    credentials.refresh(google.auth.transport.requests.Request())  # type: ignore[no-untyped-call]
+    return str(credentials.token)
+
+
+def start_corral(job: str, args: Sequence[str]) -> str:
+    """Ask Cloud Run to start ``job`` (a full job resource name) with ``args``; the execution.
+
+    Signing in and the start share one deadline, so a slow sign-in never sends a late start.
+    """
+    deadline = time.monotonic() + START_TIMEOUT_S
+    try:
+        token = _token()
+    except Exception as exc:
+        logger.warning("corral_start_failed", job=job, error=type(exc).__name__)
+        raise CorralStartError("could not sign in to Cloud Run; nothing was started") from exc
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        logger.warning("corral_start_failed", job=job, error="SignInTooSlow")
+        raise CorralStartError("signing in to Cloud Run took too long; nothing was started")
+    try:
         response = httpx.post(
             f"https://run.googleapis.com/v2/{job}:run",
-            headers={"Authorization": f"Bearer {credentials.token}"},
+            headers={"Authorization": f"Bearer {token}"},
             json={"overrides": {"containerOverrides": [{"args": list(args)}]}},
-            timeout=START_TIMEOUT_S,
+            timeout=remaining,
         )
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
@@ -61,7 +87,12 @@ def start_corral(job: str, args: Sequence[str]) -> str:
         raise CorralStartError(
             f"Cloud Run refused to start the run (HTTP {exc.response.status_code})"
         ) from exc
-    except Exception as exc:
+    except httpx.TimeoutException as exc:
+        logger.warning("corral_start_failed", job=job, error=type(exc).__name__)
+        raise CorralStartError(
+            "Cloud Run did not answer in time; the run may have started"
+        ) from exc
+    except httpx.HTTPError as exc:
         logger.warning("corral_start_failed", job=job, error=type(exc).__name__)
         raise CorralStartError("Cloud Run could not be reached to start the run") from exc
     execution = _started(response)
@@ -80,3 +111,56 @@ def _started(response: httpx.Response) -> str:
     metadata = operation.get("metadata")
     name = (metadata.get("name") if isinstance(metadata, dict) else None) or operation.get("name")
     return str(name).rsplit("/", 1)[-1] if name else ""
+
+
+def _flag_value(args: Sequence[object], flag: str) -> object:
+    return args[args.index(flag) + 1] if flag in args[:-1] else None
+
+
+def running_execution(job: str, model: str, test_set: str) -> str | None:
+    """The unfinished execution of ``job`` running ``model`` on ``test_set``, if there is one."""
+    try:
+        headers = {"Authorization": f"Bearer {_token()}"}
+        params: dict[str, str | int] = {"pageSize": 100}
+        for _ in range(LIST_MAX_PAGES):
+            response = httpx.get(
+                f"https://run.googleapis.com/v2/{job}/executions",
+                headers=headers,
+                params=params,
+                timeout=LIST_TIMEOUT_S,
+            )
+            response.raise_for_status()
+            listing: Any = response.json()
+            for execution in listing.get("executions", []):
+                if execution.get("completionTime"):
+                    continue
+                containers = (execution.get("template") or {}).get("containers") or [{}]
+                args = containers[0].get("args") or []
+                if (
+                    _flag_value(args, "--s2s") == model
+                    and _flag_value(args, "--assets") == test_set
+                ):
+                    return str(execution.get("name", "")).rsplit("/", 1)[-1]
+            if not listing.get("nextPageToken"):
+                break
+            params["pageToken"] = listing["nextPageToken"]
+    except Exception as exc:
+        logger.warning("corral_running_check_failed", job=job, error=type(exc).__name__)
+        raise CorralStartError("could not check whether this run is already going") from exc
+    return None
+
+
+def catalog_models() -> frozenset[str] | None:
+    """The S2S models in Corral's public catalog, as provider/name; None when it can't be read."""
+    cached = _catalog.get(CATALOG_URL)
+    if cached and time.monotonic() - cached[0] < CATALOG_TTL_S:
+        return cached[1]
+    try:
+        response = httpx.get(CATALOG_URL, timeout=CATALOG_TIMEOUT_S)
+        response.raise_for_status()
+        models = frozenset(f"{entry['provider']}/{entry['name']}" for entry in response.json())
+    except Exception as exc:
+        logger.warning("corral_catalog_unavailable", error=type(exc).__name__)
+        return None
+    _catalog[CATALOG_URL] = (time.monotonic(), models)
+    return models
