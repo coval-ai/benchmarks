@@ -27,7 +27,11 @@ def test_bank_personas_are_declared_in_difficulty_order() -> None:
 
 
 def test_every_binding_matches_the_condition_tables() -> None:
-    """The file and conditions.py describe the same dataset ids and anchors."""
+    """The file and conditions.py describe the same dataset ids and anchors.
+
+    The workflow sets are the exception: the file calls them judge-scored for the API,
+    while the fetch anchors them on call length and treats the judge as optional.
+    """
     for family, slugs in load_personas().bindings.items():
         for slug, binding in slugs.items():
             condition = conditions.Condition(slug)
@@ -36,7 +40,11 @@ def test_every_binding_matches_the_condition_tables() -> None:
             expected = _ANCHOR_METRIC[binding.anchor]
             if binding.anchor == "judge":
                 expected = _FAMILY_JUDGE.get(family, expected)
-            assert contract.required is expected, f"{family}/{slug}"
+            if family == "s2s-workflow-bank":
+                assert contract.required is Metric.CALL_LENGTH, f"{family}/{slug}"
+                assert expected in contract.optional, f"{family}/{slug}"
+            else:
+                assert contract.required is expected, f"{family}/{slug}"
 
 
 @pytest.mark.parametrize("slug", conditions.SCENARIO_SLUGS)

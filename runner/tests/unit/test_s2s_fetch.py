@@ -809,7 +809,7 @@ async def test_ingest_run_failed_conversations_become_failed_rows() -> None:
 
 @pytest.mark.asyncio
 async def test_ingest_run_workflow_latency_keeps_failed_conversations() -> None:
-    # Workflow adherence anchors the run and V2V is optional: s2 has a verdict but
+    # Call length anchors the run and V2V is optional: s2 connected but has
     # no latency and s3 failed outright, so both land as FAILED latency rows.
     writer = _stub_writer()
     run_json = {
@@ -825,6 +825,12 @@ async def test_ingest_run_workflow_latency_keeps_failed_conversations() -> None:
                         ]
                     },
                     "MID": {"values": [{"simulation_output_id": "s1", "value": 0.8}]},
+                    "CLM": {
+                        "values": [
+                            {"simulation_output_id": "s1", "value": 41.0},
+                            {"simulation_output_id": "s2", "value": 38.0},
+                        ]
+                    },
                 },
             },
         }
@@ -835,7 +841,11 @@ async def test_ingest_run_workflow_latency_keeps_failed_conversations() -> None:
             writer,
             spec=SPEC,
             coval_run=CovalRun(run_id="R1", create_time=None),
-            metric_ids={Metric.WORKFLOW_ADHERENCE: "WAM", Metric.V2V: "MID"},
+            metric_ids={
+                Metric.WORKFLOW_ADHERENCE: "WAM",
+                Metric.V2V: "MID",
+                Metric.CALL_LENGTH: "CLM",
+            },
             condition=condition_for("s2s-workflow-bank-v1"),
             period_seconds=10_800,
         )
@@ -846,6 +856,45 @@ async def test_ingest_run_workflow_latency_keeps_failed_conversations() -> None:
         ("R1/s2", ResultStatus.FAILED),
         ("R1/s3", ResultStatus.FAILED),
     ]
+
+
+@pytest.mark.asyncio
+async def test_ingest_run_stores_a_workflow_run_the_judge_did_not_score() -> None:
+    writer = _stub_writer()
+    calls = [
+        {"simulation_output_id": "s1", "value": 41.0},
+        {"simulation_output_id": "s2", "value": 38.0},
+    ]
+    run_json = {
+        "run": {
+            "error_status": "SUCCESS",
+            "results": {
+                "output_ids": ["s1", "s2"],
+                "metrics": {
+                    "CLM": {"values": calls},
+                    "MID": {"values": [{"simulation_output_id": "s1", "value": 0.8}]},
+                },
+            },
+        }
+    }
+    async with _fake_client({}, run_json) as client:
+        status = await ingest_run(
+            client,
+            writer,
+            spec=SPEC,
+            coval_run=CovalRun(run_id="R1", create_time=None),
+            metric_ids={
+                Metric.WORKFLOW_ADHERENCE: "WAM",
+                Metric.V2V: "MID",
+                Metric.CALL_LENGTH: "CLM",
+            },
+            condition=condition_for("s2s-workflow-bank-v1"),
+            period_seconds=10_800,
+        )
+    stored = {r.metric_type for r in _captured_rows(writer)}
+
+    assert status is not None
+    assert stored == {Metric.CALL_LENGTH, Metric.V2V}
 
 
 @pytest.mark.asyncio

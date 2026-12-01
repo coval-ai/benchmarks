@@ -12,7 +12,8 @@ from httpx import AsyncClient
 
 from coval_bench.api.routers import v3_metrics
 from coval_bench.config import Settings
-from coval_bench.s2s.scenario_map import DAILY_ANCHOR
+from coval_bench.s2s.conditions import condition_for
+from coval_bench.s2s.scenario_map import DAILY_ANCHOR, DAILY_JUDGE
 from tests.api.conftest import COVAL_ORG, bearer
 
 URL = "/v3/metrics"
@@ -156,6 +157,21 @@ async def test_the_daily_anchor_stays_collected(client: AsyncClient) -> None:
 
     hidden = await client.patch(anchor, json={"visibility": "coval"}, headers=_staff())
     assert (hidden.status_code, hidden.json()["collected"]) == (200, True)
+
+
+async def test_the_daily_judge_can_be_turned_off(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def start(settings: Settings) -> bool:
+        return True
+
+    monkeypatch.setattr(v3_metrics, "_start_sync", start)
+    judge = f"{URL}/{DAILY_JUDGE.value}"
+
+    off = await client.patch(judge, json={"collected": False}, headers=_staff())
+
+    assert (off.status_code, off.json()["collected"]) == (200, False)
+    assert DAILY_ANCHOR is condition_for("s2s-workflow-bank-v1").required
 
 
 async def test_a_collected_change_starts_the_sync(
