@@ -53,7 +53,7 @@ def roster_for(
     A model without a voice of that gender cannot take a side, so it sits the
     round out — today that is only Palabra, whose voices are quality tiers.
 
-    *benched* providers (a key the TTS benchmark reports as failing) are always dropped,
+    *benched* providers (a key the latency probe reports as failing) are always dropped,
     even when that leaves too few to pair. Returning one to the draw would spend a paid
     call on a key already known to be dead and hand the voter an error anyway; the caller
     reports the arena as unavailable instead.

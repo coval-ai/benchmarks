@@ -403,13 +403,13 @@ async def create_battle(
     # Whichever gender has fewer battles goes next, so the two accrue votes at
     # the same rate and neither board lags the other into significance.
     gender = gender_for_next_battle(await store.count_battles_by_gender())
-    # Providers with a dead key — named by the last TTS benchmark, or with no key
+    # Providers with a dead key — named by the last latency probe, or with no key
     # configured here — sit out until that changes. This call also raises the alert,
     # since nothing downstream ever sees a provider that was filtered out here.
     roster = [m.provider for m in active_tts_models(roster_models)]
     benched = provider_health.unconfigured_providers(
         settings, roster
-    ) | await provider_health.benchmark_benched_providers(pool)
+    ) | await provider_health.probe_benched_providers(pool)
     models = roster_for(roster_models, gender, benched)
     if len(models) < 2:
         raise HTTPException(503, "not enough healthy TTS models to form a battle")
