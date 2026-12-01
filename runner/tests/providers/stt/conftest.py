@@ -107,7 +107,6 @@ _STT_KEY_FIELDS = (
     "together_api_key",
     "xai_api_key",
     "zoom_api_key",
-    "zoom_api_secret",
 )
 
 

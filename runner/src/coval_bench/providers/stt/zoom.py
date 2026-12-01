@@ -6,11 +6,9 @@
 from __future__ import annotations
 
 import json
-import time
 from contextlib import AbstractAsyncContextManager
 from typing import Any
 
-import jwt
 import websockets.asyncio.client as ws_client
 from websockets.typing import Subprotocol
 
@@ -19,7 +17,6 @@ from coval_bench.providers.stt._streaming import Transcription, WebSocketSTTProv
 
 _WS_URL = "wss://api.zoom.us/v2/aiservices/scribe/live"
 _SUBPROTOCOL = Subprotocol("live-asr")
-_TOKEN_TTL_S = 7200
 
 
 class ZoomSTTProvider(WebSocketSTTProvider):
@@ -32,26 +29,16 @@ class ZoomSTTProvider(WebSocketSTTProvider):
     def __init__(self, settings: Settings, model: str = "scribe") -> None:
         super().__init__(settings, model)
         self._api_key = self._require_secret("zoom_api_key")
-        self._api_secret = self._require_secret("zoom_api_secret")
 
     @property
     def name(self) -> str:
         return "zoom"
 
-    def _auth_token(self) -> str:
-        # iat back-dated 30 s for clock skew
-        iat = int(time.time()) - 30
-        return jwt.encode(
-            {"iss": self._api_key.get_secret_value(), "iat": iat, "exp": iat + _TOKEN_TTL_S},
-            self._api_secret.get_secret_value(),
-            algorithm="HS256",
-        )
-
     async def _connect(self, sample_rate: int) -> AbstractAsyncContextManager[Any]:
         return ws_client.connect(
             _WS_URL,
             subprotocols=[_SUBPROTOCOL],
-            additional_headers={"Authorization": f"Bearer {self._auth_token()}"},
+            additional_headers={"Authorization": f"Bearer {self._api_key.get_secret_value()}"},
         )
 
     def _zoom_model(self) -> str:
