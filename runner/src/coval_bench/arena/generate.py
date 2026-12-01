@@ -238,7 +238,7 @@ async def _swap_in(
 def _report(model: RegisteredModel, result: _Synthesized) -> bool:
     """Alert on a dead key; True if this provider must not stand in for the other side.
 
-    Nothing is written: pairing reads the TTS benchmark, and this battle only needs to
+    Nothing is written: pairing reads the latency probe, and this battle only needs to
     remember the provider long enough not to reach for it again.
     """
     if result.ok:
