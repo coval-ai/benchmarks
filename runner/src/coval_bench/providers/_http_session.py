@@ -14,8 +14,8 @@ providers can record the interval on every result row: a small, stable value
 confirms the pool stayed warm; a spike means the connection reconnected and
 TTFA reabsorbed connect time for that row.
 
-Lifecycle is managed by the orchestrator: ``close_all()`` runs in the
-``finally`` of ``run_benchmarks``.
+Each command that makes provider calls closes the clients with ``close_all()``
+when it finishes.
 """
 
 from __future__ import annotations

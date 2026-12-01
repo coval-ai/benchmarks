@@ -2,35 +2,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # ruff: noqa: ANN401 -- lazy runtime collaborators intentionally use Any in this module.
 
-"""Main benchmark run loop.
+"""Calling a model on one dataset item, and the helpers the probes and the sweep share.
 
-``run_benchmarks`` is the function the Cloud Run Job invokes once per scheduled
-trigger. It wires dataset loading → parallel provider dispatch with per-call
-timeout + retry → metric computation → per-task DB persistence → run summary.
+``_run_stt_item`` and ``_run_tts_item`` make one provider call with a timeout, compute
+the item's metrics and, given a writer, store them.
 
-Persistence is per-task (each ``_run_stt_item`` / ``_run_tts_item`` flushes
-its own results before returning) rather than a single batch at end-of-run,
-so a job-timeout mid-run still durably stores everything that completed.
+Sibling modules (providers, datasets, db, metrics) are imported lazily via
+``importlib.import_module`` and resolved at call time, which lets tests patch
+``sys.modules``. ``coval_bench.registries`` is dependency-light and imported eagerly.
 
-Design notes
-------------
-- Sibling modules (providers, datasets, db, metrics) are imported lazily via
-  ``importlib.import_module`` so that ``coval_bench.runner`` is importable on
-  its own even when sibling agents haven't landed yet.  Names are resolved at
-  call time, not at module load, which also lets tests patch ``sys.modules``
-  without triggering import errors.  ``coval_bench.registries`` is the
-  exception: dependency-light by design, imported eagerly.
-- Concurrency: a :class:`ModelGate` holds one lock per (provider, model) so a
-  model never serves two of our requests at once, under a global cap of 8 open
-  provider connections. Different models run side by side.
-- Timeouts: ``asyncio.timeout(45)`` for STT, ``asyncio.timeout(60)`` for TTS.
-- Audio cleanup: TTS audio files are deleted in ``finally`` blocks; this module
-  owns cleanup, NOT the provider.
-- Status logic: 100% success → SUCCEEDED, 0% → FAILED, otherwise PARTIAL.
-- Structured logging: all lines via ``structlog.get_logger("coval_bench.runner")``.
-  The exact string ``event="RUN_FAILED"`` in an ERROR log is the trigger for the
-  ``benchmark_run_failure`` Cloud Logging metric (Cloud Logging severity ERROR +
-  literal ``RUN_FAILED``).
+TTS audio files are deleted in ``finally`` blocks; this module owns that cleanup,
+not the provider.
 """
 
 from __future__ import annotations
@@ -55,16 +37,13 @@ from pydantic import BaseModel, Field
 
 from coval_bench import telemetry
 from coval_bench.datasets.suite import (
-    DEDICATED_STT_SUITE,
     DEDICATED_TTS_SUITE,
     DEFAULT_STT_DATASET,
     SHARED_TTS_SUITE,
     stt_sample_size,
     tts_sample_size,
 )
-from coval_bench.db.registry_store import fetch_models
 from coval_bench.logging import log_run_failed, log_run_partial
-from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.providers.base import Provider
 from coval_bench.registries import (
     METRIC_EXCLUSIONS,
@@ -127,7 +106,7 @@ class ProviderReliability(BaseModel):
 
 
 class RunSummary(BaseModel):
-    """Typed return value from ``run_benchmarks``."""
+    """One run's outcome."""
 
     run_id: int
     started_at: datetime
@@ -1125,48 +1104,6 @@ def _runs_daily(entry: RegisteredModel) -> bool:
     return entry.source is Source.DEDICATED_INFERENCE or entry.provider == "guava"
 
 
-async def run_suite(
-    *,
-    settings: Settings,
-    benchmark_kind: Literal["stt", "tts", "both"] = "both",
-    smoke: bool = False,
-    source: Literal["shared", "dedicated"] = "shared",
-    only: frozenset[str] | None = None,
-) -> list[RunSummary]:
-    """Dedicated STT walks the suite, one run row per dataset on one tick; else a single run."""
-    if source != "dedicated" or benchmark_kind != "stt" or settings.dataset_id is not None:
-        return [
-            await run_benchmarks(
-                settings=settings,
-                benchmark_kind=benchmark_kind,
-                smoke=smoke,
-                source=source,
-                only=only,
-            )
-        ]
-
-    scheduled_at = _current_tick(settings)
-    summaries: list[RunSummary] = []
-    for dataset_id in DEDICATED_STT_SUITE:
-        try:
-            summary = await run_benchmarks(
-                settings=settings,
-                benchmark_kind="stt",
-                smoke=smoke,
-                source=source,
-                dataset_id=dataset_id,
-                scheduled_at=scheduled_at,
-                only=only,
-            )
-        except Exception:
-            logger.exception("suite_dataset_failed", dataset_id=dataset_id)
-            continue
-        summaries.append(summary)
-        if summary.sigterm:
-            break
-    return summaries
-
-
 @dataclass
 class _RunContext:
     """What every phase of a run needs once the run row exists."""
@@ -1788,139 +1725,3 @@ async def _run_phases(
         capture_outcomes=capture_outcomes,
         expected_capture_ids=expected_capture_ids,
     )
-
-
-async def run_benchmarks(
-    *,
-    settings: Settings,
-    benchmark_kind: Literal["stt", "tts", "both"] = "both",
-    smoke: bool = False,
-    source: Literal["shared", "dedicated"] = "shared",
-    matrix_overrides: list[RegisteredModel] | None = None,
-    dataset_id: str | None = None,
-    scheduled_at: datetime | None = None,
-    only: frozenset[str] | None = None,
-) -> RunSummary:
-    """Execute one complete benchmark run.
-
-    Args:
-        settings: Injected application settings (no global state).
-        benchmark_kind: Which benchmark(s) to run.
-        smoke: If True, process only the first dataset item (local dev mode).
-        source: ``shared`` runs every non-dedicated endpoint; ``dedicated``
-            runs only dedicated-inference endpoints. The two never mix in one
-            run — dedicated endpoints have their own scheduled job.
-        matrix_overrides: Optional list of ``RegisteredModel`` objects that
-            override the registry by ``(benchmark, provider, model)`` key.
-        dataset_id: STT dataset for this run; defaults to ``settings.dataset_id``.
-        scheduled_at: Tick the run is attributed to; suite runs share one.
-        only: ``provider/model`` selectors; when set, only those collected models run.
-
-    Returns:
-        A :class:`RunSummary` with final counts and run status.
-
-    Raises:
-        Exception: On unrecoverable errors (dataset integrity failure, DB issues).
-            The run row is updated to ``FAILED`` before re-raising so the Cloud
-            Run Job exits non-zero and the log-based metric fires.
-    """
-    structlog.contextvars.clear_contextvars()
-
-    from coval_bench.config import require_capture_bucket
-
-    require_capture_bucket(settings)
-
-    lifespan_pool, RunWriter, RunStatus, models_mod = _get_db_symbols()
-    load_dataset = _get_load_dataset()
-    plan = _plan_datasets(settings, source=source, dataset_id=dataset_id, only=only)
-    posthog_client = _init_posthog(settings)
-
-    async with lifespan_pool(settings) as pool:
-        writer = RunWriter(pool)
-        stt_matrix, tts_matrix = _apply_matrix_overrides(await fetch_models(pool), matrix_overrides)
-        enabled_stt, enabled_tts = _select_models(
-            stt_matrix, tts_matrix, source=source, benchmark_kind=benchmark_kind, only=only
-        )
-
-        # A TTS-only run never touches the configured STT dataset; a 'both'
-        # run's row still records the STT id. Storage carries the
-        # TTS dataset id per row.
-        run_dataset_id = plan.tts_dataset_id if benchmark_kind == "tts" else plan.stt_dataset_id
-        dataset_sha256 = _manifest_sha256(run_dataset_id, "unknown")
-        tts_manifest_sha256 = (
-            _manifest_sha256(plan.tts_dataset_id, "") if benchmark_kind in ("tts", "both") else ""
-        )
-        if scheduled_at is None:
-            scheduled_at = _current_tick(settings)
-        artifact_client = _capture_client()
-        _require_dataset_hashes(benchmark_kind, dataset_sha256, tts_manifest_sha256)
-        from coval_bench.runner.capture import preflight_capture_storage
-
-        await asyncio.to_thread(
-            preflight_capture_storage,
-            artifact_client,
-            settings.benchmark_artifact_bucket,
-        )
-        await writer.preflight_required_capture_schema()
-        run = await writer.start_run(
-            dataset_id=run_dataset_id,
-            dataset_sha256=dataset_sha256,
-            scheduled_at=scheduled_at,
-        )
-        run_id = run.id
-        assert run_id is not None  # noqa: S101 — DB always returns an id after INSERT
-        ctx = _RunContext(
-            settings=settings,
-            writer=writer,
-            run_id=run_id,
-            started_at=run.started_at or datetime.now(tz=UTC),
-            artifact_client=artifact_client,
-            posthog_client=posthog_client,
-            benchmark_kind=benchmark_kind,
-            smoke=smoke,
-            result_cls=models_mod.Result,
-            result_status=models_mod.ResultStatus,
-            run_status=RunStatus,
-            capture_pending_error=models_mod.CAPTURE_PENDING_ERROR,
-        )
-
-        structlog.contextvars.bind_contextvars(run_id=run_id)
-        logger.info(
-            "benchmark_run_started", benchmark_kind=benchmark_kind, smoke=smoke, source=source
-        )
-
-        all_results: list[Any] = []
-        completed_item_results: list[Any] = []
-        sigterm = _SigtermGuard()
-        sigterm.install()
-        try:
-            return await _run_phases(
-                ctx,
-                source=source,
-                scheduled_at=scheduled_at,
-                load_dataset=load_dataset,
-                plan=plan,
-                dataset_sha256=dataset_sha256,
-                tts_manifest_sha256=tts_manifest_sha256,
-                enabled_stt=enabled_stt,
-                enabled_tts=enabled_tts,
-                all_results=all_results,
-                completed_item_results=completed_item_results,
-            )
-        except asyncio.CancelledError:
-            # Any CancelledError other than SIGTERM's (e.g. parent shutdown)
-            # propagates normally.
-            if not sigterm.received:
-                raise
-            sigterm.uncancel()
-            return await _finish_after_sigterm(
-                ctx, _tally(ctx, all_results, completed_item_results)
-            )
-        except Exception as exc:
-            await _finish_after_failure(ctx, exc)
-            raise
-        finally:
-            sigterm.uninstall()
-            with contextlib.suppress(Exception):
-                await _close_http_clients()
-            _shutdown_posthog(posthog_client)
