@@ -336,10 +336,9 @@ def test_a_dry_run_prints_the_arguments_and_starts_nothing(command: dict[str, An
     assert result.exit_code == 0, result.output
     assert command["starts"] == []
     lines = [json.loads(line) for line in result.output.splitlines() if line.startswith("{")]
-    assert lines[0] == {
-        "event": "would_start",
-        "args": ["benchmark", "--assets", "desk.v1", "--s2s", "acme/talk-2", "--personas", "all"],
-    }
+    assert [line["args"] for line in lines if line["event"] == "would_start"] == [
+        ["benchmark", "--assets", "desk.v1", "--s2s", "acme/talk-2", "--personas", "all"]
+    ]
     assert lines[-1]["runs"] == 1
 
 
