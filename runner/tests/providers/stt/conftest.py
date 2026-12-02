@@ -85,6 +85,7 @@ _STT_KEY_FIELDS = (
     "fishaudio_api_key",
     "gemini_api_key",
     "gladia_api_key",
+    "gladia_connect_api_key",
     "gradium_api_key",
     "guava_api_key",
     "inworld_api_key",

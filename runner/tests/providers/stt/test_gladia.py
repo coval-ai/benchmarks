@@ -253,3 +253,134 @@ async def test_gladia_empty_stream(stt_settings: Settings, audio_pcm_bytes: byte
 
     assert result.complete_transcript is None
     assert result.ttft_seconds is None
+
+
+# ---------------------------------------------------------------------------
+# Solaria-3 — Gladia Connect host, key and served-model check
+# ---------------------------------------------------------------------------
+
+
+def _session(served: Any) -> httpx.Response:
+    return httpx.Response(200, json={"id": "test-session", "models": {"served": served}})
+
+
+async def _run_solaria_3(
+    audio_pcm_bytes: bytes,
+    lookup: httpx.Response | Exception,
+    model: str = "solaria-3-fast",
+    init: httpx.Response | None = None,
+) -> tuple[Any, Any]:
+    provider = GladiaSTTProvider(make_settings(gladia_connect_api_key="connect-key"), model)
+    client = _fake_http_client(init or _init_ok())
+    if isinstance(lookup, Exception):
+        client.get = AsyncMock(side_effect=lookup)
+    else:
+        client.get = AsyncMock(return_value=lookup)
+    with (
+        patch("coval_bench.providers.stt.gladia.httpx.AsyncClient", return_value=client),
+        patch(
+            "coval_bench.providers.stt._streaming.ws_client.connect",
+            return_value=fake_connect(load_fixture_events("gladia", "events-success")),
+        ),
+    ):
+        result = await provider.measure_ttft(
+            audio_data=audio_pcm_bytes, channels=1, sample_width=2, sample_rate=16000
+        )
+    return result, client
+
+
+@pytest.mark.asyncio
+async def test_solaria_3_uses_connect_host_and_key(audio_pcm_bytes: bytes) -> None:
+    result, client = await _run_solaria_3(
+        audio_pcm_bytes, _session([{"model": "solaria-3", "reason": "requested"}])
+    )
+
+    assert result.error is None
+    assert result.complete_transcript == "hello world how are you"
+    post = client.post.await_args
+    assert post.args[0] == "https://eu.api.gladia.io/v2/live"
+    assert post.kwargs["headers"] == {"x-gladia-key": "connect-key"}
+    assert post.kwargs["json"]["model"] == "solaria-3-fast"
+    assert client.get.await_args.args[0] == "https://eu.api.gladia.io/v2/live/test-session"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "served",
+    [
+        [{"model": "solaria-3", "reason": "fallback"}],
+        [{"model": "solaria-3", "reason": "requested", "profile": "medium"}],
+        [
+            {"model": "solaria-3", "reason": "requested"},
+            {"model": "solaria-1", "reason": "fallback"},
+        ],
+        ["solaria-3"],
+        None,
+    ],
+)
+async def test_solaria_3_fails_when_another_model_served(
+    audio_pcm_bytes: bytes, served: Any
+) -> None:
+    result, _ = await _run_solaria_3(audio_pcm_bytes, _session(served))
+
+    assert result.error is not None
+    assert "served a different model than solaria-3-fast" in result.error
+
+
+@pytest.mark.asyncio
+async def test_solaria_3_fails_when_session_lookup_fails(audio_pcm_bytes: bytes) -> None:
+    result, _ = await _run_solaria_3(audio_pcm_bytes, httpx.Response(500, text="boom"))
+
+    assert result.error is not None
+    assert "session lookup failed (HTTP 500)" in result.error
+
+
+@pytest.mark.asyncio
+async def test_solaria_3_accepts_a_null_profile(audio_pcm_bytes: bytes) -> None:
+    served = [{"model": "solaria-3", "reason": "requested", "profile": None}]
+    result, _ = await _run_solaria_3(audio_pcm_bytes, _session(served))
+
+    assert result.error is None
+
+
+@pytest.mark.asyncio
+async def test_solaria_3_fails_when_session_lookup_times_out(audio_pcm_bytes: bytes) -> None:
+    result, _ = await _run_solaria_3(audio_pcm_bytes, httpx.ReadTimeout(""))
+
+    assert result.error == "Gladia session lookup failed: ReadTimeout"
+
+
+@pytest.mark.asyncio
+async def test_solaria_3_fails_when_init_returns_no_id(audio_pcm_bytes: bytes) -> None:
+    init = httpx.Response(201, json={"url": _WS_URL})
+    result, client = await _run_solaria_3(audio_pcm_bytes, _session([]), init=init)
+
+    assert result.error == "Gladia session init returned no id"
+    client.get.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_solaria_1_stays_on_cloud_host(
+    stt_settings: Settings, audio_pcm_bytes: bytes
+) -> None:
+    client = _fake_http_client(_init_ok())
+    client.get = AsyncMock()
+    with (
+        patch("coval_bench.providers.stt.gladia.httpx.AsyncClient", return_value=client),
+        patch(
+            "coval_bench.providers.stt._streaming.ws_client.connect",
+            return_value=fake_connect(load_fixture_events("gladia", "events-success")),
+        ),
+    ):
+        result = await GladiaSTTProvider(stt_settings).measure_ttft(
+            audio_data=audio_pcm_bytes, channels=1, sample_width=2, sample_rate=16000
+        )
+
+    assert result.error is None
+    assert client.post.await_args.args[0] == "https://api.gladia.io/v2/live"
+    client.get.assert_not_awaited()
+
+
+def test_solaria_3_requires_connect_key() -> None:
+    with pytest.raises(ValueError, match="gladia_connect_api_key is required"):
+        GladiaSTTProvider(make_settings(gladia_connect_api_key=None), "solaria-3")
