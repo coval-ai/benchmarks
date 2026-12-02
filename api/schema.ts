@@ -288,26 +288,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/pricing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Pricing Registry
-         * @description Return every rate in force on ``as_of``, with the earlier spans as history.
-         */
-        get: operations["get_pricing_registry_v1_pricing_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/s2s/samples": {
         parameters: {
             query?: never;
@@ -550,30 +530,6 @@ export interface paths {
          * @description Partially update a model; the history's ``old`` is what the editor saw.
          */
         patch: operations["update_admin_model_v1_admin_models__model_id__patch"];
-        trace?: never;
-    };
-    "/v1/admin/pricing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Admin Pricing
-         * @description Every model with a pricing log entry: current, scheduled, and the full audit trail.
-         */
-        get: operations["list_admin_pricing_v1_admin_pricing_get"];
-        put?: never;
-        /**
-         * Record Admin Rate
-         * @description Append a recording; 201 when it wrote, 200 when the date already said exactly this.
-         */
-        post: operations["record_admin_rate_v1_admin_pricing_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/v1/admin/runs": {
@@ -1342,28 +1298,6 @@ export interface components {
             published?: boolean | null;
         };
         /**
-         * AdminModelPricingOut
-         * @description One model's pricing log: in force today, scheduled, and every recording newest first.
-         */
-        AdminModelPricingOut: {
-            benchmark: components["schemas"]["Benchmark"];
-            /** Provider */
-            provider: string;
-            /** Model */
-            model: string;
-            current?: components["schemas"]["AdminRateRecordingOut"] | null;
-            /**
-             * Scheduled
-             * @default []
-             */
-            scheduled: components["schemas"]["AdminRateRecordingOut"][];
-            /**
-             * Recordings
-             * @default []
-             */
-            recordings: components["schemas"]["AdminRateRecordingOut"][];
-        };
-        /**
          * AdminModelUpdateResponse
          * @description PATCH response: the updated model plus warnings a rename leaves behind.
          */
@@ -1382,19 +1316,6 @@ export interface components {
         AdminModelsResponse: {
             /** Models */
             models: components["schemas"]["AdminModelOut"][];
-        };
-        /**
-         * AdminPricingResponse
-         * @description Response schema for GET /v1/admin/pricing.
-         */
-        AdminPricingResponse: {
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
-            /** Models */
-            models: components["schemas"]["AdminModelPricingOut"][];
         };
         /**
          * AdminProbeFailureOut
@@ -1420,66 +1341,6 @@ export interface components {
             status_code: number | null;
             /** Error */
             error: string;
-        };
-        /**
-         * AdminRateCreate
-         * @description POST body for /v1/admin/pricing: ``unit`` + ``price_usd`` (decimal string) for a
-         *     published rate, neither for a delisting; ``effective_from`` defaults to today (UTC).
-         */
-        AdminRateCreate: {
-            benchmark: components["schemas"]["Benchmark"];
-            /** Provider */
-            provider: string;
-            /** Model */
-            model: string;
-            /** Unit */
-            unit?: string | null;
-            /** Price Usd */
-            price_usd?: string | null;
-            /** Effective From */
-            effective_from?: string | null;
-            /** Source Url */
-            source_url?: string | null;
-            /** Notes */
-            notes?: string | null;
-        };
-        /**
-         * AdminRateRecordingOut
-         * @description One row of the pricing log as the admin sees it; ``superseded`` marks a corrected entry.
-         */
-        AdminRateRecordingOut: {
-            /** Unit */
-            unit?: string | null;
-            /** Price Usd */
-            price_usd?: string | null;
-            /** Price Per 1M Chars */
-            price_per_1m_chars?: number | null;
-            /** Price Per 1K Minutes */
-            price_per_1k_minutes?: number | null;
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Effective To */
-            effective_to?: string | null;
-            /** Source Url */
-            source_url?: string | null;
-            /** Id */
-            id: number;
-            /** Notes */
-            notes?: string | null;
-            /** Recorded By User Id */
-            recorded_by_user_id: string;
-            /** Recorded By Email */
-            recorded_by_email?: string | null;
-            /**
-             * Recorded At
-             * Format: date-time
-             */
-            recorded_at: string;
-            /** Superseded */
-            superseded: boolean;
         };
         /**
          * AdminRunCreate
@@ -2204,87 +2065,6 @@ export interface components {
          */
         Orchestration: "harness" | "platform";
         /**
-         * PricingRateOut
-         * @description One model's rate in force on the requested day, with the earlier spans oldest first.
-         */
-        PricingRateOut: {
-            /** Unit */
-            unit?: string | null;
-            /** Price Usd */
-            price_usd?: string | null;
-            /** Price Per 1M Chars */
-            price_per_1m_chars?: number | null;
-            /** Price Per 1K Minutes */
-            price_per_1k_minutes?: number | null;
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Effective To */
-            effective_to?: string | null;
-            /** Source Url */
-            source_url?: string | null;
-            benchmark: components["schemas"]["Benchmark"];
-            /** Provider */
-            provider: string;
-            /** Model */
-            model: string;
-            /** Notes */
-            notes?: string | null;
-            /**
-             * Recorded At
-             * Format: date-time
-             */
-            recorded_at: string;
-            /**
-             * History
-             * @default []
-             */
-            history: components["schemas"]["PricingRateSpanOut"][];
-        };
-        /**
-         * PricingRateSpanOut
-         * @description One stretch of a model's price history.
-         *
-         *     ``price_usd`` is the provider's native figure in ``unit`` as the exact decimal
-         *     string it was recorded as; the normalized fields are None where no conversion
-         *     exists without assuming a speaking rate, and all three are None over a span
-         *     with no known public rate. ``effective_to`` is exclusive, None while open.
-         */
-        PricingRateSpanOut: {
-            /** Unit */
-            unit?: string | null;
-            /** Price Usd */
-            price_usd?: string | null;
-            /** Price Per 1M Chars */
-            price_per_1m_chars?: number | null;
-            /** Price Per 1K Minutes */
-            price_per_1k_minutes?: number | null;
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Effective To */
-            effective_to?: string | null;
-            /** Source Url */
-            source_url?: string | null;
-        };
-        /**
-         * PricingRegistryResponse
-         * @description Response schema for GET /v1/pricing: the rates in force on ``as_of``.
-         */
-        PricingRegistryResponse: {
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
-            /** Rates */
-            rates: components["schemas"]["PricingRateOut"][];
-        };
-        /**
          * ProbeOut
          * @description One probe of a model. Timings are milliseconds and null when not measured.
          *
@@ -2714,10 +2494,7 @@ export interface components {
             status: "done" | "queued" | "gave_up";
             /** Transcript */
             transcript: string | null;
-            /** Timings */
-            timings: {
-                [key: string]: unknown;
-            } | null;
+            timings: components["schemas"]["Timings"] | null;
             /** Audio Uri */
             audio_uri: string | null;
             /** Ran At */
@@ -2982,6 +2759,20 @@ export interface components {
             latest_source_at?: string | null;
             snapshot?: components["schemas"]["DashboardSnapshot"] | null;
             materialization?: components["schemas"]["DashboardMaterialization"] | null;
+        };
+        /**
+         * Timings
+         * @description What a sweep item's provider call measured. The latency query reads these by name.
+         */
+        Timings: {
+            /** Ttft Seconds */
+            ttft_seconds?: number | null;
+            /** Audio To Final Seconds */
+            audio_to_final_seconds?: number | null;
+            /** Ttfs Seconds */
+            ttfs_seconds?: number | null;
+            /** Ttfa Ms */
+            ttfa_ms?: number | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -3421,40 +3212,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_pricing_registry_v1_pricing_get: {
-        parameters: {
-            query?: {
-                /** @description The day to price as of (UTC); defaults to today and may not be later. */
-                as_of?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PricingRegistryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -4009,72 +3766,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdminModelUpdateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_admin_pricing_v1_admin_pricing_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminPricingResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    record_admin_rate_v1_admin_pricing_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdminRateCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdminModelPricingOut"];
                 };
             };
             /** @description Validation Error */
