@@ -10,6 +10,7 @@ import json
 import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import click
 import psycopg
@@ -26,8 +27,8 @@ from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.s2s.corral_start import (
     CorralStartError,
     catalog_models,
+    executions,
     start_corral,
-    unfinished_executions,
 )
 from coval_bench.s2s.run_plan import RunPlan, run_plan
 from coval_bench.s2s.run_start import CannotStart, RunStart, run_start
@@ -37,6 +38,8 @@ logger = structlog.get_logger("coval_bench.s2s.daily_start")
 
 POLL_S = 30.0
 LIST_TRIES = 5
+WAIT_S = 3600.0
+UNLISTED_S = 120.0
 
 
 @dataclass
@@ -46,6 +49,7 @@ class Started:
     started: list[dict[str, str]] = field(default_factory=list)
     skipped: list[dict[str, str]] = field(default_factory=list)
     failed: list[dict[str, str]] = field(default_factory=list)
+    not_tried: list[dict[str, str]] = field(default_factory=list)
     stopped: str | None = None
 
 
@@ -86,12 +90,25 @@ def planned_runs(
     return runs, skipped
 
 
-def _free_slot(job: str, run: RunStart, at_once: int, sleep: Callable[[float], None]) -> str | None:
-    """Wait until fewer than ``at_once`` runs are going; the execution already running this one."""
+def _free_slot(
+    job: str,
+    run: RunStart,
+    at_once: int,
+    day: str,
+    rerun: bool,
+    unlisted: dict[str, float],
+    sleep: Callable[[float], None],
+    clock: Callable[[], float],
+) -> str | None:
+    """Wait until fewer than ``at_once`` runs are going; why this run is skipped, if it is.
+
+    ``unlisted`` holds this pass's own starts Cloud Run does not list yet; they count as going.
+    """
     failures = 0
+    deadline = clock() + WAIT_S
     while True:
         try:
-            running = unfinished_executions(job)
+            listed = list(executions(job))
         except CorralStartError:
             failures += 1
             if failures >= LIST_TRIES:
@@ -99,11 +116,21 @@ def _free_slot(job: str, run: RunStart, at_once: int, sleep: Callable[[float], N
             sleep(POLL_S)
             continue
         failures = 0
-        for name, model, test_set in running:
-            if (model, test_set) == (run.model, run.test_set):
-                return name
-        if len(running) < at_once:
+        names = {execution.name for execution in listed}
+        for name, started_at in list(unlisted.items()):
+            if name in names or clock() - started_at > UNLISTED_S:
+                del unlisted[name]
+        for execution in listed:
+            if execution.args != run.args:
+                continue
+            if not execution.finished:
+                return f"already running as {execution.name}"
+            if not rerun and execution.succeeded and execution.created[:10] == day:
+                return f"already ran today as {execution.name}"
+        if sum(not execution.finished for execution in listed) + len(unlisted) < at_once:
             return None
+        if clock() >= deadline:
+            raise CorralStartError(f"no slot came free in {WAIT_S / 60:.0f} minutes")
         sleep(POLL_S)
 
 
@@ -111,20 +138,33 @@ def start_runs(
     job: str,
     runs: Sequence[RunStart],
     at_once: int,
+    *,
+    rerun: bool = False,
+    day: str | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
 ) -> Started:
-    """Start each run on ``job``, at most ``at_once`` going at a time, counting every run on it."""
+    """Start each run on ``job``, at most ``at_once`` going at a time, counting every run on it.
+
+    A run with the same arguments is skipped while it is going, and when it already
+    finished well on ``day`` (today, in UTC) unless ``rerun``.
+    """
     done = Started()
-    for run in runs:
+    day = day or datetime.now(UTC).date().isoformat()
+    unlisted: dict[str, float] = {}
+    for index, run in enumerate(runs):
         entry = {"model": run.model, "test_set": run.test_set}
         try:
-            already = _free_slot(job, run, at_once, sleep)
+            skip = _free_slot(job, run, at_once, day, rerun, unlisted, sleep, clock)
         except CorralStartError as exc:
             done.stopped = str(exc)
+            done.not_tried = [
+                {"model": left.model, "test_set": left.test_set} for left in runs[index:]
+            ]
             logger.error("s2s_daily_stopped", error=str(exc), **entry)
             break
-        if already is not None:
-            done.skipped.append({**entry, "reason": f"already running as {already}"})
+        if skip is not None:
+            done.skipped.append({**entry, "reason": skip})
             continue
         try:
             execution = start_corral(job, list(run.args))
@@ -132,6 +172,8 @@ def start_runs(
             done.failed.append({**entry, "reason": str(exc)})
             logger.error("s2s_daily_start_failed", error=str(exc), **entry)
             continue
+        if execution:
+            unlisted[execution] = clock()
         done.started.append({**entry, "execution": execution})
         logger.info("s2s_daily_started", execution=execution, **entry)
     return done
@@ -158,13 +200,16 @@ async def _collected(settings: Settings) -> list[ModelRecord]:
     help="Runs going on the Corral job at a time, counting ones started elsewhere.",
 )
 @click.option(
+    "--rerun", is_flag=True, default=False, help="Start runs that already finished well today."
+)
+@click.option(
     "--dry-run", is_flag=True, default=False, help="Print what would start; start nothing."
 )
-def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, dry_run: bool) -> None:
+def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_run: bool) -> None:
     """Start every collected S2S model on each test set, on the Corral job.
 
-    A run that cannot start, or is already going, is skipped and reported. Every run
-    spends provider credits.
+    A run that cannot start, is already going, or already finished well today is skipped
+    and reported. Every run spends provider credits.
     """
     settings = get_settings()
     configure_logging(level=settings.log_level)
@@ -184,15 +229,25 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, dry_run: bool) -> 
     except (ValueError, RuntimeError, OSError, psycopg.Error, GoogleAPIError, GoogleAuthError) as e:
         logger.error("RUN_FAILED", error=str(e))
         raise click.ClickException(str(e)) from e
-    runs, skipped = planned_runs(models, plans, catalog_models())
+    catalog = catalog_models()
+    if catalog is None:
+        logger.warning("s2s_daily_catalog_unavailable")
+    runs, skipped = planned_runs(models, plans, catalog)
     if dry_run:
         for run in runs:
             click.echo(json.dumps({"event": "would_start", "args": list(run.args)}))
         click.echo(
-            json.dumps({"event": "s2s_daily_dry_run", "runs": len(runs), "skipped": skipped})
+            json.dumps(
+                {
+                    "event": "s2s_daily_dry_run",
+                    "runs": len(runs),
+                    "skipped": skipped,
+                    "catalog_checked": catalog is not None,
+                }
+            )
         )
         return
-    done = start_runs(job, runs, at_once)
+    done = start_runs(job, runs, at_once, rerun=rerun)
     done.skipped[:0] = skipped
     click.echo(
         json.dumps(
@@ -201,9 +256,15 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, dry_run: bool) -> 
                 "started": done.started,
                 "skipped": done.skipped,
                 "failed": done.failed,
+                "not_tried": done.not_tried,
                 "stopped": done.stopped,
+                "catalog_checked": catalog is not None,
             }
         )
     )
-    if not done.started and (done.failed or done.stopped):
-        raise click.ClickException("no run could be started")
+    if done.failed or done.stopped:
+        raise click.ClickException(
+            f"{len(done.failed)} failed to start and {len(done.not_tried)} were never tried"
+        )
+    if not runs:
+        raise click.ClickException("no run can be started")
