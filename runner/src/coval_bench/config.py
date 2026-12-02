@@ -109,8 +109,6 @@ class Settings(BaseSettings):
     dataset_bucket: str = "coval-benchmarks-datasets"
     dataset_id: str | None = None
     tts_dataset_id: str = "tts-v1"
-    # Unset: falls back to dataset_sample_size.
-    tts_dataset_sample_size: int | None = None
     # Private bucket for observation artifacts and capture envelopes.
     # Benchmark entrypoints fail closed without it; the API does not need it.
     benchmark_artifact_bucket: str = ""
@@ -153,9 +151,6 @@ class Settings(BaseSettings):
         if value == DATASET_ALL:
             raise ValueError(f"dataset_id {DATASET_ALL!r} is reserved for pooled aggregates")
         return value
-
-    # Unset: datasets/suite.py decides. >= manifest size runs everything.
-    dataset_sample_size: int | None = None
 
     # --- Runner ---
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

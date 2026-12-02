@@ -66,18 +66,15 @@ def _row(provider: str, model: str, metric: str, status: ResultStatus) -> Result
 def test_unconfigured_recording_is_a_noop() -> None:
     telemetry.configure_metrics(_settings())
     telemetry.record_item(kind="STT", provider="deepgram", model="nova-3", result="ok")
-    telemetry.record_run(kind="stt", status="succeeded")
 
 
-def test_counters_carry_lowercase_labels(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("CLOUD_RUN_JOB", "Benchmarks-Runner")
+def test_counters_carry_lowercase_labels() -> None:
     reader = InMemoryMetricReader()
     telemetry.configure_metrics(_settings(), readers=[reader])
 
     telemetry.record_item(kind="STT", provider="Deepgram", model="Nova-3", result="ok")
     telemetry.record_item(kind="STT", provider="Deepgram", model="Nova-3", result="ok")
     telemetry.record_item(kind="TTS", provider="rime", model="arcana", result="error")
-    telemetry.record_run(kind="both", status="PARTIAL")
 
     items = sums(reader, telemetry.ITEMS_COUNTER)
     assert (
@@ -88,24 +85,12 @@ def test_counters_carry_lowercase_labels(monkeypatch: pytest.MonkeyPatch) -> Non
         items[(("kind", "tts"), ("model", "arcana"), ("provider", "rime"), ("result", "error"))]
         == 1
     )
-    runs = sums(reader, telemetry.RUNS_COUNTER)
-    assert runs == {(("job", "benchmarks-runner"), ("kind", "both"), ("status", "partial")): 1}
-
-
-def test_run_job_defaults_to_local(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("CLOUD_RUN_JOB", raising=False)
-    reader = InMemoryMetricReader()
-    telemetry.configure_metrics(_settings(), readers=[reader])
-    telemetry.record_run(kind="stt", status="failed")
-    assert list(sums(reader, telemetry.RUNS_COUNTER)) == [
-        (("job", "local"), ("kind", "stt"), ("status", "failed"))
-    ]
 
 
 def test_resource_names_the_service() -> None:
     reader = InMemoryMetricReader()
     telemetry.configure_metrics(_settings(otel_deployment_environment="staging"), readers=[reader])
-    telemetry.record_run(kind="stt", status="succeeded")
+    telemetry.record_item(kind="STT", provider="deepgram", model="nova-3", result="ok")
     data = reader.get_metrics_data()
     assert data is not None
     attrs = data.resource_metrics[0].resource.attributes
@@ -127,7 +112,7 @@ def test_shutdown_is_idempotent() -> None:
     telemetry.configure_metrics(_settings(), readers=[InMemoryMetricReader()])
     telemetry.shutdown_metrics()
     telemetry.shutdown_metrics()
-    telemetry.record_run(kind="stt", status="succeeded")
+    telemetry.record_item(kind="STT", provider="deepgram", model="nova-3", result="ok")
 
 
 def test_console_exporter_configures() -> None:

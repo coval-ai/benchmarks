@@ -156,8 +156,7 @@ License: `Apache-2.0` (WildASR).
 **What it is.** A frozen 897-clip set — the full usable pool of
 [pipecat-ai/stt-benchmark-data](https://huggingface.co/datasets/pipecat-ai/stt-benchmark-data),
 the corpus behind pipecat's [stt-benchmark](https://github.com/pipecat-ai/stt-benchmark)
-project. The runner selects it via `DATASET_ID=stt-v3` and samples
-`DATASET_SAMPLE_SIZE` clips per run as usual.
+project. The quality sweep scores every clip.
 
 **Sample composition (stt-benchmark-data, the source pool):**
 
@@ -179,8 +178,7 @@ project. The runner selects it via `DATASET_ID=stt-v3` and samples
   100 rows and fails loudly at selection.)
 - **Recording level:** each clip is loudness-normalized (RMS target −20 dBFS,
   peak-guarded), same as `stt-v2`. Pass `--normalize`.
-- **Durations:** 2.1–15.0 s, median ≈ 10.5 s; ~2.3 hours total. Per-run cost
-  is unchanged — runs draw `DATASET_SAMPLE_SIZE` (default 10) clips.
+- **Durations:** 2.1–15.0 s, median ≈ 10.5 s; ~2.3 hours total.
 - Items carry pipecat's `sample_id` for provenance back to the source rows.
 
 **What we measure on it.** Same as `stt-v2`: WER, TTFT, audio→final latency,

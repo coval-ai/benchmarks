@@ -9,7 +9,6 @@ Call :func:`configure_metrics` once at process startup and
 
 * ``benchmark_items{kind, provider, model, result}`` — one increment per
   dataset item a provider was asked to run; ``result`` is ``ok`` or ``error``.
-* ``benchmark_runs{kind, job, status}`` — one increment per finished run.
 * ``probe_results{kind, provider, model, outcome}`` — one increment per latency
   probe stored.
 * ``sweep_items{kind, provider, model, outcome}`` — one increment per sweep item
@@ -48,14 +47,12 @@ logger = structlog.get_logger("coval_bench.telemetry")
 
 SERVICE_NAME = "benchmarks-runner"
 ITEMS_COUNTER = "benchmark_items"
-RUNS_COUNTER = "benchmark_runs"
 PROBES_COUNTER = "probe_results"
 SWEEP_ITEMS_COUNTER = "sweep_items"
 SWEEP_QUEUED_GAUGE = "sweep_queued"
 
 _provider: MeterProvider | None = None
 _items: OtelCounter | None = None
-_runs: OtelCounter | None = None
 _probes: OtelCounter | None = None
 _sweep_items: OtelCounter | None = None
 _sweep_queued: Any | None = None
@@ -85,7 +82,7 @@ def _build_reader(exporter_name: str) -> MetricReader:
 
 def configure_metrics(settings: Settings, *, readers: Sequence[MetricReader] | None = None) -> None:
     """Build the meter provider and counters; *readers* overrides the configured exporter."""
-    global _provider, _items, _runs, _probes, _sweep_items, _sweep_queued
+    global _provider, _items, _probes, _sweep_items, _sweep_queued
     shutdown_metrics()
 
     if readers is None:
@@ -106,7 +103,6 @@ def configure_metrics(settings: Settings, *, readers: Sequence[MetricReader] | N
     _items = meter.create_counter(
         ITEMS_COUNTER, unit="1", description="Dataset items run per provider, model and result"
     )
-    _runs = meter.create_counter(RUNS_COUNTER, unit="1", description="Finished benchmark runs")
     _probes = meter.create_counter(
         PROBES_COUNTER, unit="1", description="Latency probes stored, by outcome"
     )
@@ -120,8 +116,8 @@ def configure_metrics(settings: Settings, *, readers: Sequence[MetricReader] | N
 
 def shutdown_metrics() -> None:
     """Flush and release the provider. Safe to call when nothing is configured."""
-    global _provider, _items, _runs, _probes, _sweep_items, _sweep_queued
-    provider, _provider, _items, _runs = _provider, None, None, None
+    global _provider, _items, _probes, _sweep_items, _sweep_queued
+    provider, _provider, _items = _provider, None, None
     _probes = _sweep_items = _sweep_queued = None
     if provider is None:
         return
@@ -155,17 +151,6 @@ def record_item(*, kind: str, provider: str, model: str, result: str) -> None:
         )
     except Exception:
         logger.warning("otel_record_item_failed", exc_info=True)
-
-
-def record_run(*, kind: str, status: str) -> None:
-    """Count one finished run; ``job`` is the Cloud Run job name, ``local`` elsewhere."""
-    if _runs is None:
-        return
-    job = os.environ.get("CLOUD_RUN_JOB", "local")
-    try:
-        _runs.add(1, {"kind": kind.lower(), "job": job.lower(), "status": status.lower()})
-    except Exception:
-        logger.warning("otel_record_run_failed", exc_info=True)
 
 
 def outcome(error: str | None, *, status_code: int | None = None, ours: bool = False) -> str:
