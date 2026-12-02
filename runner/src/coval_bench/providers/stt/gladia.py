@@ -10,6 +10,7 @@ socket. Solaria-3 runs on Gladia Connect, a separate host with its own keys.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from contextlib import AbstractAsyncContextManager
 from contextvars import ContextVar
@@ -26,6 +27,8 @@ _CLOUD_URL = "https://api.gladia.io"
 _CONNECT_URL = "https://eu.api.gladia.io"
 _ENDPOINTING_S = 0.05  # Gladia's accepted floor
 _INIT_TIMEOUT_S = 10.0
+_LOOKUP_ATTEMPTS = 3
+_LOOKUP_RETRY_S = 1.0
 
 _session_id: ContextVar[str | None] = ContextVar("gladia_session_id", default=None)
 
@@ -95,16 +98,26 @@ class GladiaSTTProvider(WebSocketSTTProvider):
         session_id = _session_id.get()
         if session_id is None:
             return "Gladia session init returned no id"
+        served: Any = None
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.get(
-                    f"{self._base_url}/v2/live/{session_id}", headers=self._auth_headers()
-                )
+                # The served list is briefly empty right after the session closes.
+                for attempt in range(_LOOKUP_ATTEMPTS):
+                    if attempt:
+                        await asyncio.sleep(_LOOKUP_RETRY_S)
+                    resp = await client.get(
+                        f"{self._base_url}/v2/live/{session_id}", headers=self._auth_headers()
+                    )
+                    if resp.status_code >= 400:
+                        return (
+                            f"Gladia session lookup failed (HTTP {resp.status_code}): "
+                            f"{resp.text[:200]}"
+                        )
+                    served = (resp.json().get("models") or {}).get("served")
+                    if served:
+                        break
         except httpx.HTTPError as exc:
             return f"Gladia session lookup failed: {str(exc) or type(exc).__name__}"
-        if resp.status_code >= 400:
-            return f"Gladia session lookup failed (HTTP {resp.status_code}): {resp.text[:200]}"
-        served: Any = (resp.json().get("models") or {}).get("served")
         if (
             isinstance(served, list)
             and len(served) == 1

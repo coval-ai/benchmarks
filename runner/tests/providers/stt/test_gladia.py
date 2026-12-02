@@ -266,17 +266,18 @@ def _session(served: Any) -> httpx.Response:
 
 async def _run_solaria_3(
     audio_pcm_bytes: bytes,
-    lookup: httpx.Response | Exception,
+    lookup: httpx.Response | Exception | list[httpx.Response],
     model: str = "solaria-3-fast",
     init: httpx.Response | None = None,
 ) -> tuple[Any, Any]:
     provider = GladiaSTTProvider(make_settings(gladia_connect_api_key="connect-key"), model)
     client = _fake_http_client(init or _init_ok())
-    if isinstance(lookup, Exception):
-        client.get = AsyncMock(side_effect=lookup)
-    else:
+    if isinstance(lookup, httpx.Response):
         client.get = AsyncMock(return_value=lookup)
+    else:
+        client.get = AsyncMock(side_effect=lookup)
     with (
+        patch("coval_bench.providers.stt.gladia._LOOKUP_RETRY_S", 0),
         patch("coval_bench.providers.stt.gladia.httpx.AsyncClient", return_value=client),
         patch(
             "coval_bench.providers.stt._streaming.ws_client.connect",
@@ -333,6 +334,15 @@ async def test_solaria_3_fails_when_session_lookup_fails(audio_pcm_bytes: bytes)
 
     assert result.error is not None
     assert "session lookup failed (HTTP 500)" in result.error
+
+
+@pytest.mark.asyncio
+async def test_solaria_3_retries_while_served_is_empty(audio_pcm_bytes: bytes) -> None:
+    lookups = [_session([]), _session([{"model": "solaria-3", "reason": "requested"}])]
+    result, client = await _run_solaria_3(audio_pcm_bytes, lookups)
+
+    assert result.error is None
+    assert client.get.await_count == 2
 
 
 @pytest.mark.asyncio
