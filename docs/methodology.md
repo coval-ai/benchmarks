@@ -37,20 +37,11 @@ cut-off word is dropped, since no transcript of it is fair to score against.
 (default `tts-v1`, a 30-prompt set of short inputs). Source and selection rules
 are documented in `runner/src/coval_bench/datasets/manifests/README.md`.
 
-**Per-run sampling.** Each scheduled run draws a random sample of items from
-its manifest before any provider is called. Shared executions run every 30
-minutes, one per dataset, and take `DATASET_ID` and `DATASET_SAMPLE_SIZE`
-from their scheduler trigger; the TTS execution reads `TTS_DATASET_ID` and
-`TTS_DATASET_SAMPLE_SIZE`, the latter falling back to `DATASET_SAMPLE_SIZE` and
-then to the per-dataset size in `suite.py` (`tts-v2` runs 2 items, other TTS
-manifests 10). The dedicated job runs once a day as a single
-execution that walks the suite in `runner/src/coval_bench/datasets/suite.py`,
-which lists its datasets and the sample size for each. The sample is drawn
-once at the start of the run and shared across every model, so all models are
-scored on the identical subset within a run (parity); the draw is independent
-across runs, so the full manifest is covered over time. The manifests still
-carry their complete item sets — sampling only controls how many run each
-cycle. A size ≥ the manifest length runs everything.
+**Sampling.** The latency probe sends the same input to every model each
+tick: one clip from `stt-probe-v1` for STT, one fixed sentence for TTS. A
+quality sweep scores every item of every dataset in
+`runner/src/coval_bench/datasets/suite.py`, once per model version and
+dataset version.
 
 **SHA pinning.** Every audio file referenced by an STT manifest carries a
 `sha256` field. The runner verifies the SHA after fetching from GCS and raises
