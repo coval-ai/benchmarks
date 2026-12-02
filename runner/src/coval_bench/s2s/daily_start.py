@@ -102,7 +102,8 @@ def _free_slot(
 ) -> str | None:
     """Wait until fewer than ``at_once`` runs are going; why this run is skipped, if it is.
 
-    ``unlisted`` holds this pass's own starts Cloud Run does not list yet; they count as going.
+    ``unlisted`` holds this pass's own starts Cloud Run does not list yet, and the ones
+    that may have gone through; they count as going.
     """
     failures = 0
     deadline = clock() + WAIT_S
@@ -177,6 +178,8 @@ def start_runs(
                     logger.warning("s2s_daily_start_retrying", error=str(exc), **entry)
                     sleep(POLL_S)
                     continue
+                if not exc.nothing_started:
+                    unlisted[f"unanswered {run.model} {run.test_set}"] = clock()
                 done.failed.append({**entry, "reason": str(exc)})
                 logger.error("s2s_daily_start_failed", error=str(exc), **entry)
                 break

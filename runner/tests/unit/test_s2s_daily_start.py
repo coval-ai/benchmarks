@@ -262,6 +262,15 @@ def test_a_start_that_may_have_gone_through_is_not_tried_again(
     assert cloud_run["sleeps"] == []
 
 
+def test_a_start_that_may_have_gone_through_still_takes_a_slot(
+    cloud_run: dict[str, Any],
+) -> None:
+    cloud_run["unanswered"] = {"acme/talk-2"}
+    done = _start_runs(cloud_run, [_run(), _run("acme/base-1")], at_once=1)
+    assert [entry["model"] for entry in done.started] == ["acme/base-1"]
+    assert sum(cloud_run["sleeps"]) > module.UNLISTED_S
+
+
 def test_a_listing_that_dies_during_a_retry_stops_the_pass(cloud_run: dict[str, Any]) -> None:
     cloud_run["refused"] = {"acme/talk-2"}
     cloud_run["listings"] = [[], *[CorralStartError("could not check")] * module.LIST_TRIES]
