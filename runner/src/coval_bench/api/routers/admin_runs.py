@@ -55,19 +55,17 @@ class AdminRunCreate(BaseModel):
     test_set: str = Field(min_length=1)
     personas: list[str] | None = Field(default=None, min_length=1)
     metrics: list[str] | None = Field(default=None, min_length=1)
-    test_cases: list[str] | None = Field(default=None, min_length=1)
     force: bool = False
 
 
 class AdminRunOut(BaseModel):
-    """The run that was started. ``test_cases`` is null when the test set's own apply."""
+    """The run that was started."""
 
     execution: str
     model: str
     test_set: str
     personas: list[str]
     metrics: list[str]
-    test_cases: list[str] | None
     started_by: str | None
 
 
@@ -135,7 +133,7 @@ async def start_admin_run(
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
     settings: Settings = Depends(get_settings),
 ) -> AdminRunOut:
-    """Start one S2S model on one test set, on the personas, metrics and cases named."""
+    """Start one S2S model on one test set, on the personas and metrics named."""
     never_shared(response)
     job = settings.corral_job.strip()
     if not job or not settings.s2s_scenario_map_uri.strip():
@@ -151,7 +149,6 @@ async def start_admin_run(
     plan = await _plan(body.test_set, settings)
     _known("persona", body.personas, plan.personas, plan.test_set)
     _known("metric", body.metrics, plan.metrics, plan.test_set)
-    _known("test case", body.test_cases, plan.test_cases, plan.test_set)
     if body.metrics is not None and JUDGE in plan.metrics and JUDGE not in body.metrics:
         raise HTTPException(422, f"{plan.test_set} runs are only stored with its {JUDGE} metric")
     model, prompt_from = _corral_model(plan, record.provider, record.model)
@@ -167,7 +164,6 @@ async def start_admin_run(
         test_set=plan.test_set,
         personas=body.personas,
         metrics=body.metrics,
-        test_cases=body.test_cases,
         prompt_from=prompt_from,
     )
     try:
@@ -193,6 +189,5 @@ async def start_admin_run(
         test_set=plan.test_set,
         personas=body.personas or list(plan.personas),
         metrics=body.metrics or list(plan.metrics),
-        test_cases=body.test_cases,
         started_by=admin.email,
     )

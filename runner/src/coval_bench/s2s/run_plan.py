@@ -21,20 +21,18 @@ class _TestSet(BaseModel, frozen=True):
     agents: dict[str, _Agent] = {}
     personas: dict[str, object] = {}
     metric_ids: dict[str, object] = {}
-    test_case_ids: dict[str, object] = {}
     system_prompt_uri: str | None = None
     tools_uri: str | None = None
 
 
 @dataclass(frozen=True)
 class RunPlan:
-    """One test set's agents (by the name Corral runs them under), personas, metrics and cases."""
+    """One test set's agents (by the name Corral runs them under), personas and metrics."""
 
     test_set: str
     agents: dict[str, tuple[str | None, str]]
     personas: tuple[str, ...]
     metrics: tuple[str, ...]
-    test_cases: tuple[str, ...]
     has_prompt_file: bool
 
     @property
@@ -68,6 +66,5 @@ def run_plan(raw: object, test_set: str) -> RunPlan | None:
         },
         personas=tuple(parsed.personas),
         metrics=tuple(parsed.metric_ids),
-        test_cases=tuple(parsed.test_case_ids),
         has_prompt_file=bool(parsed.system_prompt_uri and parsed.tools_uri),
     )
