@@ -189,7 +189,7 @@ def test_a_full_job_is_waited_on_whoever_started_its_runs(cloud_run: dict[str, A
 def test_a_job_that_stays_full_stops_the_pass(cloud_run: dict[str, Any]) -> None:
     cloud_run["then"] = _BUSY
     done = _start_runs(cloud_run, [_run(), _run("acme/base-1")])
-    assert done.stopped == "no slot came free in 60 minutes"
+    assert done.stopped == "no slot came free in 120 minutes"
     assert [entry["model"] for entry in done.not_tried] == ["acme/talk-2", "acme/base-1"]
     assert cloud_run["starts"] == []
     assert sum(cloud_run["sleeps"]) == module.WAIT_S

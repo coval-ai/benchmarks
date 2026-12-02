@@ -38,7 +38,7 @@ logger = structlog.get_logger("coval_bench.s2s.daily_start")
 
 POLL_S = 30.0
 LIST_TRIES = 5
-WAIT_S = 3600.0
+WAIT_S = 7200.0
 UNLISTED_S = 120.0
 
 
