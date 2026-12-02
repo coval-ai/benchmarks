@@ -72,10 +72,9 @@ def _listed(
     args: tuple[str, ...],
     *,
     finished: bool = False,
-    succeeded: bool = False,
     created: str = f"{_DAY}T09:00:00Z",
 ) -> Execution:
-    return Execution(name, args, created, finished, succeeded)
+    return Execution(name, args, created, finished)
 
 
 _OTHER = ("benchmark", "--assets", "desk.v1", "--s2s", "other/one", "--personas", "all")
@@ -124,7 +123,17 @@ def test_a_model_outside_the_catalog_is_skipped() -> None:
 
 @pytest.fixture
 def cloud_run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
-    state: dict[str, Any] = {"listings": [], "then": [], "starts": [], "sleeps": [], "now": 0.0}
+    """Fake Cloud Run. A model in ``refused`` fails to start; with ``heals`` set, only until
+    the next sleep."""
+    state: dict[str, Any] = {
+        "listings": [],
+        "then": [],
+        "starts": [],
+        "sleeps": [],
+        "now": 0.0,
+        "refused": set(),
+        "heals": False,
+    }
 
     def _executions(job: str) -> Any:
         listing = state["listings"].pop(0) if state["listings"] else state["then"]
@@ -133,6 +142,8 @@ def cloud_run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return iter(listing)
 
     def _start(job: str, args: list[str]) -> str:
+        if state["refused"] & set(args):
+            raise CorralStartError("Cloud Run refused to start the run (HTTP 403)")
         state["starts"].append(args)
         return f"harness-{len(state['starts'])}"
 
@@ -147,6 +158,8 @@ def _start_runs(
     def _sleep(seconds: float) -> None:
         state["sleeps"].append(seconds)
         state["now"] += seconds
+        if state["heals"]:
+            state["refused"] = set()
 
     return start_runs(
         _JOB, runs, at_once, day=_DAY, sleep=_sleep, clock=lambda: float(state["now"]), **kw
@@ -193,30 +206,16 @@ def test_a_narrower_run_of_the_same_pair_does_not_stand_in(cloud_run: dict[str, 
     assert done.skipped == []
 
 
-def test_a_run_that_finished_well_today_is_not_started_again(cloud_run: dict[str, Any]) -> None:
-    cloud_run["then"] = [_listed("harness-done1", _run().args, finished=True, succeeded=True)]
+def test_a_run_that_already_ran_today_is_not_started_again(cloud_run: dict[str, Any]) -> None:
+    cloud_run["then"] = [_listed("harness-done1", _run().args, finished=True)]
     done = _start_runs(cloud_run, [_run()])
     assert done.skipped[0]["reason"] == "already ran today as harness-done1"
     assert cloud_run["starts"] == []
     assert len(_start_runs(cloud_run, [_run()], rerun=True).started) == 1
 
 
-@pytest.mark.parametrize(
-    "earlier",
-    [
-        _listed("harness-fail1", _run().args, finished=True),
-        _listed(
-            "harness-old01",
-            _run().args,
-            finished=True,
-            succeeded=True,
-            created="2026-12-01T09:00:00Z",
-        ),
-    ],
-)
-def test_a_failed_run_or_an_earlier_days_run_is_started(
-    cloud_run: dict[str, Any], earlier: Execution
-) -> None:
+def test_an_earlier_days_run_does_not_stand_in(cloud_run: dict[str, Any]) -> None:
+    earlier = _listed("harness-old01", _run().args, finished=True, created="2026-12-01T09:00:00Z")
     cloud_run["then"] = [earlier]
     assert len(_start_runs(cloud_run, [_run()]).started) == 1
 
@@ -232,18 +231,31 @@ def test_a_start_cloud_run_does_not_list_yet_still_takes_a_slot(
     assert cloud_run["sleeps"] == [module.POLL_S, module.POLL_S]
 
 
-def test_a_start_that_fails_does_not_stop_the_rest(
-    cloud_run: dict[str, Any], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def _start(job: str, args: list[str]) -> str:
-        if "acme/talk-2" in args:
-            raise CorralStartError("Cloud Run refused to start the run (HTTP 403)")
-        return "harness-9"
-
-    monkeypatch.setattr(module, "start_corral", _start)
+def test_a_start_that_fails_twice_does_not_stop_the_rest(cloud_run: dict[str, Any]) -> None:
+    cloud_run["refused"] = {"acme/talk-2"}
     done = _start_runs(cloud_run, [_run(), _run("acme/base-1")])
     assert [entry["model"] for entry in done.failed] == ["acme/talk-2"]
     assert [entry["model"] for entry in done.started] == ["acme/base-1"]
+    assert cloud_run["sleeps"] == [module.POLL_S]
+
+
+def test_a_start_that_fails_once_is_tried_again(cloud_run: dict[str, Any]) -> None:
+    cloud_run["refused"] = {"acme/talk-2"}
+    cloud_run["heals"] = True
+    done = _start_runs(cloud_run, [_run()])
+    assert len(done.started) == 1
+    assert done.failed == []
+
+
+def test_a_failed_start_that_did_go_through_is_not_started_twice(
+    cloud_run: dict[str, Any],
+) -> None:
+    cloud_run["refused"] = {"acme/talk-2"}
+    cloud_run["heals"] = True
+    cloud_run["listings"] = [[], [_listed("harness-live1", _run().args)]]
+    done = _start_runs(cloud_run, [_run()])
+    assert done.skipped[0]["reason"] == "already running as harness-live1"
+    assert cloud_run["starts"] == []
 
 
 def test_a_listing_that_keeps_failing_stops_the_pass(cloud_run: dict[str, Any]) -> None:
@@ -276,6 +288,7 @@ def command(monkeypatch: pytest.MonkeyPatch, cloud_run: dict[str, Any]) -> dict[
     monkeypatch.setattr(module, "read_scenario_map", lambda uri: _MAP)
     monkeypatch.setattr(module, "catalog_models", lambda: None)
     monkeypatch.setattr(module, "_collected", _collected)
+    monkeypatch.setattr(module, "POLL_S", 0.0)
     return cloud_run
 
 
@@ -313,16 +326,26 @@ def test_an_unknown_test_set_fails_before_anything_starts(command: dict[str, Any
     assert command["starts"] == []
 
 
-def test_the_command_fails_when_a_run_fails_to_start(
+def test_the_command_passes_when_some_runs_start_and_reports_the_rest(
     command: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def _refuse(job: str, args: list[str]) -> str:
-        raise CorralStartError("Cloud Run refused to start the run (HTTP 403)")
+    async def _collected(_: Settings) -> list[ModelRecord]:
+        return [_record("talk"), _record("base-1", 2)]
 
-    monkeypatch.setattr(module, "start_corral", _refuse)
+    monkeypatch.setattr(module, "_collected", _collected)
+    command["refused"] = {"acme/talk-2"}
+    result = CliRunner().invoke(module.start_s2s_daily, ["--test-set", "desk.v1"])
+    assert result.exit_code == 0, result.output
+    summary = _last_line(result.output)
+    assert [entry["model"] for entry in summary["failed"]] == ["acme/talk-2"]
+    assert [entry["model"] for entry in summary["started"]] == ["acme/base-1"]
+
+
+def test_the_command_fails_when_nothing_could_start(command: dict[str, Any]) -> None:
+    command["refused"] = {"acme/talk-2"}
     result = CliRunner().invoke(module.start_s2s_daily, ["--test-set", "desk.v1"])
     assert result.exit_code != 0
-    assert "1 failed to start and 0 were never tried" in result.output
+    assert "no run could be started" in result.output
 
 
 def test_the_command_fails_when_every_run_is_skipped(

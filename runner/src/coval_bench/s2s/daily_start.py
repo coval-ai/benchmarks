@@ -125,7 +125,7 @@ def _free_slot(
                 continue
             if not execution.finished:
                 return f"already running as {execution.name}"
-            if not rerun and execution.succeeded and execution.created[:10] == day:
+            if not rerun and execution.created[:10] == day:
                 return f"already ran today as {execution.name}"
         if sum(not execution.finished for execution in listed) + len(unlisted) < at_once:
             return None
@@ -146,8 +146,8 @@ def start_runs(
 ) -> Started:
     """Start each run on ``job``, at most ``at_once`` going at a time, counting every run on it.
 
-    A run with the same arguments is skipped while it is going, and when it already
-    finished well on ``day`` (today, in UTC) unless ``rerun``.
+    A run with the same arguments is skipped while it is going, and when it already ran
+    on ``day`` (today, in UTC) unless ``rerun``. A start that fails is tried once more.
     """
     done = Started()
     day = day or datetime.now(UTC).date().isoformat()
@@ -168,10 +168,19 @@ def start_runs(
             continue
         try:
             execution = start_corral(job, list(run.args))
-        except CorralStartError as exc:
-            done.failed.append({**entry, "reason": str(exc)})
-            logger.error("s2s_daily_start_failed", error=str(exc), **entry)
-            continue
+        except CorralStartError as first:
+            logger.warning("s2s_daily_start_retrying", error=str(first), **entry)
+            sleep(POLL_S)
+            try:
+                skip = _free_slot(job, run, at_once, day, rerun, unlisted, sleep, clock)
+                if skip is not None:
+                    done.skipped.append({**entry, "reason": skip})
+                    continue
+                execution = start_corral(job, list(run.args))
+            except CorralStartError as exc:
+                done.failed.append({**entry, "reason": str(exc)})
+                logger.error("s2s_daily_start_failed", error=str(exc), **entry)
+                continue
         if execution:
             unlisted[execution] = clock()
         done.started.append({**entry, "execution": execution})
@@ -199,17 +208,15 @@ async def _collected(settings: Settings) -> list[ModelRecord]:
     type=click.IntRange(min=1),
     help="Runs going on the Corral job at a time, counting ones started elsewhere.",
 )
-@click.option(
-    "--rerun", is_flag=True, default=False, help="Start runs that already finished well today."
-)
+@click.option("--rerun", is_flag=True, default=False, help="Start runs that already ran today.")
 @click.option(
     "--dry-run", is_flag=True, default=False, help="Print what would start; start nothing."
 )
 def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_run: bool) -> None:
     """Start every collected S2S model on each test set, on the Corral job.
 
-    A run that cannot start, is already going, or already finished well today is skipped
-    and reported. Every run spends provider credits.
+    A run that cannot start, is already going, or already ran today is skipped and
+    reported. A start that fails is tried once more. Every run spends provider credits.
     """
     settings = get_settings()
     configure_logging(level=settings.log_level)
@@ -262,9 +269,7 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_r
             }
         )
     )
-    if done.failed or done.stopped:
-        raise click.ClickException(
-            f"{len(done.failed)} failed to start and {len(done.not_tried)} were never tried"
-        )
     if not runs:
         raise click.ClickException("no run can be started")
+    if not done.started and (done.failed or done.stopped):
+        raise click.ClickException("no run could be started")

@@ -123,7 +123,6 @@ class Execution:
     args: tuple[object, ...]
     created: str
     finished: bool
-    succeeded: bool
 
 
 def executions(job: str) -> Iterator[Execution]:
@@ -147,7 +146,6 @@ def executions(job: str) -> Iterator[Execution]:
                     args=tuple(containers[0].get("args") or []),
                     created=str(execution.get("createTime") or ""),
                     finished=bool(execution.get("completionTime")),
-                    succeeded=bool(execution.get("succeededCount")),
                 )
             if not listing.get("nextPageToken"):
                 break
