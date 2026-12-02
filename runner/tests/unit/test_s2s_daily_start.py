@@ -124,7 +124,7 @@ def test_a_model_outside_the_catalog_is_skipped() -> None:
 @pytest.fixture
 def cloud_run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """Fake Cloud Run. A model in ``refused`` fails to start; with ``heals`` set, only until
-    the next sleep."""
+    the next sleep. A model in ``unanswered`` gets a start that may have gone through."""
     state: dict[str, Any] = {
         "listings": [],
         "then": [],
@@ -132,6 +132,7 @@ def cloud_run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "sleeps": [],
         "now": 0.0,
         "refused": set(),
+        "unanswered": set(),
         "heals": False,
     }
 
@@ -143,7 +144,11 @@ def cloud_run(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def _start(job: str, args: list[str]) -> str:
         if state["refused"] & set(args):
-            raise CorralStartError("Cloud Run refused to start the run (HTTP 403)")
+            raise CorralStartError(
+                "Cloud Run refused to start the run (HTTP 403)", nothing_started=True
+            )
+        if state["unanswered"] & set(args):
+            raise CorralStartError("Cloud Run did not answer in time; the run may have started")
         state["starts"].append(args)
         return f"harness-{len(state['starts'])}"
 
@@ -247,6 +252,25 @@ def test_a_start_that_fails_once_is_tried_again(cloud_run: dict[str, Any]) -> No
     assert done.failed == []
 
 
+def test_a_start_that_may_have_gone_through_is_not_tried_again(
+    cloud_run: dict[str, Any],
+) -> None:
+    cloud_run["unanswered"] = {"acme/talk-2"}
+    done = _start_runs(cloud_run, [_run(), _run("acme/base-1")])
+    assert [entry["model"] for entry in done.failed] == ["acme/talk-2"]
+    assert [entry["model"] for entry in done.started] == ["acme/base-1"]
+    assert cloud_run["sleeps"] == []
+
+
+def test_a_listing_that_dies_during_a_retry_stops_the_pass(cloud_run: dict[str, Any]) -> None:
+    cloud_run["refused"] = {"acme/talk-2"}
+    cloud_run["listings"] = [[], *[CorralStartError("could not check")] * module.LIST_TRIES]
+    done = _start_runs(cloud_run, [_run(), _run("acme/base-1")])
+    assert done.stopped == "could not check"
+    assert done.failed == []
+    assert [entry["model"] for entry in done.not_tried] == ["acme/talk-2", "acme/base-1"]
+
+
 def test_a_failed_start_that_did_go_through_is_not_started_twice(
     cloud_run: dict[str, Any],
 ) -> None:
@@ -346,6 +370,13 @@ def test_the_command_fails_when_nothing_could_start(command: dict[str, Any]) -> 
     result = CliRunner().invoke(module.start_s2s_daily, ["--test-set", "desk.v1"])
     assert result.exit_code != 0
     assert "no run could be started" in result.output
+
+
+def test_the_command_fails_when_the_pass_stops(command: dict[str, Any]) -> None:
+    command["listings"] = [CorralStartError("could not check")] * module.LIST_TRIES
+    result = CliRunner().invoke(module.start_s2s_daily, ["--test-set", "desk.v1"])
+    assert result.exit_code != 0
+    assert "the pass stopped with 1 runs never tried: could not check" in result.output
 
 
 def test_the_command_fails_when_every_run_is_skipped(

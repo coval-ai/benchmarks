@@ -27,7 +27,14 @@ _catalog: dict[str, tuple[float, frozenset[str]]] = {}
 
 
 class CorralStartError(Exception):
-    """Cloud Run did not start the job; the message is safe to show an admin."""
+    """Cloud Run did not start the job; the message is safe to show an admin.
+
+    ``nothing_started`` is true only when the run cannot have started.
+    """
+
+    def __init__(self, message: str, *, nothing_started: bool = False) -> None:
+        super().__init__(message)
+        self.nothing_started = nothing_started
 
 
 def corral_args(
@@ -67,11 +74,15 @@ def start_corral(job: str, args: Sequence[str]) -> str:
         token = _token()
     except Exception as exc:
         logger.warning("corral_start_failed", job=job, error=type(exc).__name__)
-        raise CorralStartError("could not sign in to Cloud Run; nothing was started") from exc
+        raise CorralStartError(
+            "could not sign in to Cloud Run; nothing was started", nothing_started=True
+        ) from exc
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         logger.warning("corral_start_failed", job=job, error="SignInTooSlow")
-        raise CorralStartError("signing in to Cloud Run took too long; nothing was started")
+        raise CorralStartError(
+            "signing in to Cloud Run took too long; nothing was started", nothing_started=True
+        )
     try:
         response = httpx.post(
             f"https://run.googleapis.com/v2/{job}:run",
@@ -82,8 +93,10 @@ def start_corral(job: str, args: Sequence[str]) -> str:
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         logger.warning("corral_start_refused", job=job, status=exc.response.status_code)
+        status = exc.response.status_code
         raise CorralStartError(
-            f"Cloud Run refused to start the run (HTTP {exc.response.status_code})"
+            f"Cloud Run refused to start the run (HTTP {status})",
+            nothing_started=status < 500 or status == 503,
         ) from exc
     except httpx.TimeoutException as exc:
         logger.warning("corral_start_failed", job=job, error=type(exc).__name__)

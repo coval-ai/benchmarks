@@ -147,44 +147,44 @@ def start_runs(
     """Start each run on ``job``, at most ``at_once`` going at a time, counting every run on it.
 
     A run with the same arguments is skipped while it is going, and when it already ran
-    on ``day`` (today, in UTC) unless ``rerun``. A start that fails is tried once more.
+    on ``day`` (today, in UTC) unless ``rerun``. A start that fails is tried once more
+    when it cannot have gone through.
     """
     done = Started()
     day = day or datetime.now(UTC).date().isoformat()
     unlisted: dict[str, float] = {}
     for index, run in enumerate(runs):
         entry = {"model": run.model, "test_set": run.test_set}
-        try:
-            skip = _free_slot(job, run, at_once, day, rerun, unlisted, sleep, clock)
-        except CorralStartError as exc:
-            done.stopped = str(exc)
-            done.not_tried = [
-                {"model": left.model, "test_set": left.test_set} for left in runs[index:]
-            ]
-            logger.error("s2s_daily_stopped", error=str(exc), **entry)
-            break
-        if skip is not None:
-            done.skipped.append({**entry, "reason": skip})
-            continue
-        try:
-            execution = start_corral(job, list(run.args))
-        except CorralStartError as first:
-            logger.warning("s2s_daily_start_retrying", error=str(first), **entry)
-            sleep(POLL_S)
+        retried = False
+        while True:
             try:
                 skip = _free_slot(job, run, at_once, day, rerun, unlisted, sleep, clock)
-                if skip is not None:
-                    done.skipped.append({**entry, "reason": skip})
-                    continue
+            except CorralStartError as exc:
+                done.stopped = str(exc)
+                done.not_tried = [
+                    {"model": left.model, "test_set": left.test_set} for left in runs[index:]
+                ]
+                logger.error("s2s_daily_stopped", error=str(exc), **entry)
+                return done
+            if skip is not None:
+                done.skipped.append({**entry, "reason": skip})
+                break
+            try:
                 execution = start_corral(job, list(run.args))
             except CorralStartError as exc:
+                if exc.nothing_started and not retried:
+                    retried = True
+                    logger.warning("s2s_daily_start_retrying", error=str(exc), **entry)
+                    sleep(POLL_S)
+                    continue
                 done.failed.append({**entry, "reason": str(exc)})
                 logger.error("s2s_daily_start_failed", error=str(exc), **entry)
-                continue
-        if execution:
-            unlisted[execution] = clock()
-        done.started.append({**entry, "execution": execution})
-        logger.info("s2s_daily_started", execution=execution, **entry)
+                break
+            if execution:
+                unlisted[execution] = clock()
+            done.started.append({**entry, "execution": execution})
+            logger.info("s2s_daily_started", execution=execution, **entry)
+            break
     return done
 
 
@@ -271,5 +271,9 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_r
     )
     if not runs:
         raise click.ClickException("no run can be started")
+    if done.stopped:
+        raise click.ClickException(
+            f"the pass stopped with {len(done.not_tried)} runs never tried: {done.stopped}"
+        )
     if not done.started and (done.failed or done.stopped):
         raise click.ClickException("no run could be started")
