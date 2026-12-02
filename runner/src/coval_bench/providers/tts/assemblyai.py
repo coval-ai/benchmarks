@@ -51,13 +51,7 @@ def _voice_supported(voice: str) -> bool:
 class AssemblyAITTSProvider(TTSProvider):
     """AssemblyAI TTS over the OpenAI-compatible streaming speech API."""
 
-    _VALID_MODELS = frozenset({"assemblyai-tts-1"})
-
     def __init__(self, settings: Settings, model: str, voice: str) -> None:
-        if not self._model_supported(model):
-            raise ValueError(
-                f"Invalid AssemblyAI TTS model {model!r}. Valid: {sorted(self._VALID_MODELS)}"
-            )
         if not _voice_supported(voice):
             raise ValueError(
                 f"Invalid AssemblyAI TTS voice {voice!r}. Valid: {VALID_VOICES} or a voice UUID"

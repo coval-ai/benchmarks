@@ -126,11 +126,6 @@ def test_assemblyai_tts_rejects_unknown_voice(fake_settings: Settings) -> None:
         _make_provider(fake_settings, voice="alloy")
 
 
-def test_assemblyai_tts_rejects_unknown_model(fake_settings: Settings) -> None:
-    with pytest.raises(ValueError, match="Invalid AssemblyAI TTS model"):
-        AssemblyAITTSProvider(fake_settings, model="universal-3.6-pro", voice="aai-audrey")
-
-
 def test_assemblyai_tts_missing_key_raises() -> None:
     settings = Settings(
         assemblyai_api_key=None,
