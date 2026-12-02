@@ -114,8 +114,9 @@ def _flag_value(args: Sequence[object], flag: str) -> object:
     return args[args.index(flag) + 1] if flag in args[:-1] else None
 
 
-def running_execution(job: str, model: str, test_set: str) -> str | None:
-    """The unfinished execution of ``job`` running ``model`` on ``test_set``, if there is one."""
+def unfinished_executions(job: str) -> list[tuple[str, object, object]]:
+    """Each unfinished execution of ``job``: its name, and the model and test set it runs."""
+    found: list[tuple[str, object, object]] = []
     try:
         headers = {"Authorization": f"Bearer {_token()}"}
         params: dict[str, str | int] = {"pageSize": 100}
@@ -133,17 +134,22 @@ def running_execution(job: str, model: str, test_set: str) -> str | None:
                     continue
                 containers = (execution.get("template") or {}).get("containers") or [{}]
                 args = containers[0].get("args") or []
-                if (
-                    _flag_value(args, "--s2s") == model
-                    and _flag_value(args, "--assets") == test_set
-                ):
-                    return str(execution.get("name", "")).rsplit("/", 1)[-1]
+                name = str(execution.get("name", "")).rsplit("/", 1)[-1]
+                found.append((name, _flag_value(args, "--s2s"), _flag_value(args, "--assets")))
             if not listing.get("nextPageToken"):
                 break
             params["pageToken"] = listing["nextPageToken"]
     except Exception as exc:
         logger.warning("corral_running_check_failed", job=job, error=type(exc).__name__)
         raise CorralStartError("could not check whether this run is already going") from exc
+    return found
+
+
+def running_execution(job: str, model: str, test_set: str) -> str | None:
+    """The unfinished execution of ``job`` running ``model`` on ``test_set``, if there is one."""
+    for name, running_model, running_test_set in unfinished_executions(job):
+        if (running_model, running_test_set) == (model, test_set):
+            return name
     return None
 
 

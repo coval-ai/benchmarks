@@ -21,6 +21,7 @@ from coval_bench.platform_assets import platform_assets
 from coval_bench.register_listed_models import register_listed_models
 from coval_bench.runner.capture_cli import capture
 from coval_bench.s2s.check import check_s2s
+from coval_bench.s2s.daily_start import start_s2s_daily
 from coval_bench.s2s.fetch_v2v import fetch_s2s
 from coval_bench.s2s.reimport import reimport_s2s
 from coval_bench.s2s.sync import sync_s2s
@@ -69,6 +70,7 @@ cli.add_command(sync_s2s, name="sync-s2s")
 cli.add_command(reimport_s2s, name="reimport-s2s")
 cli.add_command(platform_assets, name="platform-assets")
 cli.add_command(register_listed_models, name="register-listed-models")
+cli.add_command(start_s2s_daily, name="start-s2s-daily")
 
 
 @cli.command(name="tts-smoke")
