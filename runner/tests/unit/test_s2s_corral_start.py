@@ -30,7 +30,6 @@ _MAP = {
             },
             "personas": {"quiet": {"id": "p1"}, "noisy": {"id": "p2"}},
             "metric_ids": {"judge": "m1", "latency": "m2"},
-            "test_case_ids": {"refund": "t1", "upgrade": "t2"},
         },
         "v2": {"system_prompt_uri": "gs://b/prompt.txt", "tools_uri": "gs://b/tools.json"},
         "v3": {"agents": {"acme/holder": {"provider": "acme", "registry_model": "holder"}}},
@@ -56,7 +55,6 @@ def test_a_plan_lists_what_the_test_set_has() -> None:
     assert plan is not None
     assert plan.personas == ("quiet", "noisy")
     assert plan.metrics == ("judge", "latency")
-    assert plan.test_cases == ("refund", "upgrade")
     assert plan.prompt_holder is None
     assert not plan.has_prompt_file
 
@@ -123,7 +121,6 @@ def test_args_carry_what_was_named() -> None:
         test_set="desk.v1",
         personas=["quiet", "noisy"],
         metrics=["judge"],
-        test_cases=["refund"],
         prompt_from="acme/talk-2",
     )
     assert args == [
@@ -138,8 +135,6 @@ def test_args_carry_what_was_named() -> None:
         "quiet,noisy",
         "--metrics",
         "judge",
-        "--test-cases",
-        "refund",
     ]
 
 

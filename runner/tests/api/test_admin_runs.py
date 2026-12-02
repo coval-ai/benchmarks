@@ -26,7 +26,6 @@ _MAP = {
             },
             "personas": {"quiet": {"id": "p1"}, "noisy": {"id": "p2"}},
             "metric_ids": {"judge": "m1", "latency": "m2"},
-            "test_case_ids": {"refund": "t1", "upgrade": "t2"},
         },
         "v2": {
             "personas": {"quiet": {"id": "p1"}},
@@ -104,7 +103,6 @@ async def test_a_run_starts_on_everything_the_test_set_lists(
         "test_set": "desk.v1",
         "personas": ["quiet", "noisy"],
         "metrics": ["judge", "latency"],
-        "test_cases": None,
         "started_by": "admin@coval.dev",
     }
     assert started == [
@@ -112,7 +110,7 @@ async def test_a_run_starts_on_everything_the_test_set_lists(
     ]
 
 
-async def test_a_run_can_name_personas_metrics_and_test_cases(
+async def test_a_run_can_name_personas_and_metrics(
     client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:
     response = await _start_run(
@@ -121,19 +119,20 @@ async def test_a_run_can_name_personas_metrics_and_test_cases(
         test_set="desk.v1",
         personas=["noisy"],
         metrics=["judge"],
-        test_cases=["refund"],
     )
     assert response.status_code == 202
     assert response.json()["personas"] == ["noisy"]
-    assert response.json()["test_cases"] == ["refund"]
-    assert started[0][1][-6:] == [
-        "--personas",
-        "noisy",
-        "--metrics",
-        "judge",
-        "--test-cases",
-        "refund",
-    ]
+    assert started[0][1][-4:] == ["--personas", "noisy", "--metrics", "judge"]
+
+
+async def test_naming_test_cases_is_refused(
+    client: AsyncClient, started: list[tuple[str, list[str]]]
+) -> None:
+    response = await _start_run(
+        client, model_id=await _model(client), test_set="desk.v1", test_cases=["refund"]
+    )
+    assert response.status_code == 422
+    assert started == []
 
 
 async def test_every_model_borrows_the_prompt_of_a_test_sets_only_agent(
@@ -186,11 +185,11 @@ async def test_only_a_speech_to_speech_model_on_the_harness_starts(
     assert started == []
 
 
-@pytest.mark.parametrize("field", ["personas", "metrics", "test_cases"])
+@pytest.mark.parametrize("field", ["personas", "metrics"])
 async def test_a_name_given_twice_is_refused(
     client: AsyncClient, started: list[tuple[str, list[str]]], field: str
 ) -> None:
-    names = {"personas": "quiet", "metrics": "judge", "test_cases": "refund"}
+    names = {"personas": "quiet", "metrics": "judge"}
     body = {"model_id": await _model(client), "test_set": "desk.v1", field: [names[field]] * 2}
     response = await _start_run(client, **body)
     assert response.status_code == 422
@@ -202,7 +201,6 @@ async def test_a_name_given_twice_is_refused(
     [
         ("personas", "desk.v1 has no persona loud; it has quiet, noisy"),
         ("metrics", "desk.v1 has no metric loud; it has judge, latency"),
-        ("test_cases", "desk.v1 has no test case loud; it has refund, upgrade"),
     ],
 )
 async def test_a_name_the_test_set_lacks_is_refused(
