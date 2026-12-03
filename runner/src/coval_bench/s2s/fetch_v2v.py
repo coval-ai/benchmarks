@@ -349,7 +349,7 @@ async def _fetch_one_provider(
                 dataset_id=plan.dataset_id,
                 dataset_sha256=plan.dataset_sha256,
                 period_seconds=period_seconds,
-                artifact_client=artifact_client,  # ty: ignore[invalid-argument-type]
+                artifact_client=artifact_client,
                 artifact_bucket=artifact_bucket,
                 workspace_id=workspace_id,
                 import_identity=plan.import_identity,
