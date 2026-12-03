@@ -50,6 +50,8 @@ ITEMS_COUNTER = "benchmark_items"
 PROBES_COUNTER = "probe_results"
 SWEEP_ITEMS_COUNTER = "sweep_items"
 SWEEP_QUEUED_GAUGE = "sweep_queued"
+GCP_METRICS_ENDPOINT = "https://telemetry.googleapis.com/v1/metrics"
+GCP_MAX_POINTS_PER_REQUEST = 200
 
 _provider: MeterProvider | None = None
 _items: OtelCounter | None = None
@@ -72,9 +74,18 @@ def build_resource(settings: Settings, service_name: str = SERVICE_NAME) -> Reso
 
 def _build_reader(exporter_name: str) -> MetricReader:
     if exporter_name == "gcp":
-        from opentelemetry.exporter.cloud_monitoring import CloudMonitoringMetricsExporter
+        import google.auth
+        from google.auth.transport.requests import AuthorizedSession
+        from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 
-        return PeriodicExportingMetricReader(CloudMonitoringMetricsExporter())
+        credentials, _ = google.auth.default()
+        return PeriodicExportingMetricReader(
+            OTLPMetricExporter(
+                endpoint=GCP_METRICS_ENDPOINT,
+                session=AuthorizedSession(credentials),  # type: ignore[no-untyped-call]
+                max_export_batch_size=GCP_MAX_POINTS_PER_REQUEST,
+            )
+        )
     if exporter_name == "console":
         return PeriodicExportingMetricReader(ConsoleMetricExporter())
     raise ValueError(f"unknown otel_metrics_exporter {exporter_name!r}")

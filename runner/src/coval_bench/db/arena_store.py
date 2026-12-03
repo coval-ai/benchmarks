@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
+from typing import LiteralString
 from uuid import UUID
 
 import psycopg
@@ -174,7 +175,7 @@ class ArenaStore:
         ``limit`` defaults to 100; pass ``None`` for no cap, which the rating
         refit needs so it can map every vote back to its battle.
         """
-        clauses = [
+        clauses: list[LiteralString] = [
             "SELECT id, provider_a, model_a, provider_b, model_b, domain,"
             " prompt_text, audio_a_url, audio_b_url, voice_a, voice_b, gender,"
             " created_at FROM arena.battles",
@@ -379,7 +380,7 @@ class ArenaStore:
         (no cap) because the rating refit must see every vote; pass an int to
         bound the result for a paginated caller.
         """
-        clauses = [
+        clauses: list[LiteralString] = [
             "SELECT id, battle_id, outcome, voter_type, voter_id,"
             " created_at, updated_at FROM arena.votes",
         ]

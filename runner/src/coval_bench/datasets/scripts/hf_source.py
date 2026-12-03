@@ -114,7 +114,7 @@ def _fetch_file(src: str, dest: Path) -> None:
 def as_duration(value: object) -> float:
     """Coerce a duration cell to float; null/blank/non-numeric → 0.0 (then _clean drops it)."""
     try:
-        return float(value)  # type: ignore[arg-type]
+        return float(value)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     except (TypeError, ValueError):
         return 0.0
 
@@ -443,7 +443,7 @@ def extract_parquet_audio(selected: list[Clip], audio_col: str) -> None:
         # materializes the shard's whole audio column: peak RAM ~ shard size
         column = pq.read_table(pq_file, columns=[audio_col])[audio_col].to_pylist()
         for clip in clips:
-            cell = column[int(clip.meta["_row"])]  # type: ignore[call-overload]
+            cell = column[int(clip.meta["_row"])]  # type: ignore[call-overload]  # ty: ignore[invalid-argument-type]
             data = cell["bytes"] if isinstance(cell, dict) else cell
             clip.audio_path.write_bytes(data)
 
