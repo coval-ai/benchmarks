@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import wave
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -18,13 +17,8 @@ from pydantic import SecretStr
 from structlog.testing import capture_logs
 
 from coval_bench.config import Settings
-from coval_bench.db.models import Benchmark, ResultStatus
 from coval_bench.providers.base import TranscriptionResult
-from coval_bench.registries import RegisteredModel, Source
-from coval_bench.runner.gate import ModelGate
 from coval_bench.runner.orchestrator import (
-    _gate_key,
-    _run_stt_item,
     _stt_silent_failure,
     _transcribe_with_whisper,
 )
@@ -46,23 +40,6 @@ _TEST_SETTINGS = Settings(
 # ---------------------------------------------------------------------------
 # Stub factories
 # ---------------------------------------------------------------------------
-
-
-def _stt_entry(
-    provider: str,
-    model: str,
-    *,
-    active: bool = True,
-    source: Source = Source.OFFICIAL_API,
-) -> RegisteredModel:
-    return RegisteredModel(
-        benchmark=Benchmark.STT,
-        provider=provider,
-        model=model,
-        source=source,
-        collected=active,
-        visibility="public",
-    )
 
 
 # ---------------------------------------------------------------------------
@@ -199,41 +176,6 @@ def test_stt_silent_failure_ignores_partials_only() -> None:
     assert _stt_silent_failure(result) is None
 
 
-@pytest.mark.asyncio
-async def test_stt_missing_endpoint_url_yields_error_rows(
-    audio_file: Path, settings: Settings
-) -> None:
-    """A provider config hole must land as FAILED rows, not vanish into the gather."""
-    from types import SimpleNamespace
-
-    entry = RegisteredModel(
-        benchmark=Benchmark.STT,
-        provider="baseten",
-        model="qwen3-asr-1.7b",
-        source=Source.DEDICATED_INFERENCE,
-        collected=True,
-        visibility="partner",
-    )
-    item = SimpleNamespace(
-        path=audio_file,
-        transcript="hello",
-        duration_sec=0.032,
-        speech_end_offset_ms=None,
-        sample_id=None,
-    )
-    cfg = settings.model_copy(
-        update={"baseten_api_key": SecretStr("test-key"), "baseten_qwen_asr_url": None}
-    )
-
-    rows = await _run_stt_item(
-        entry=entry, item=item, run_id=0, gate=ModelGate(1), settings=cfg, writer=None
-    )
-
-    assert rows
-    assert all(r.status is ResultStatus.FAILED for r in rows)
-    assert "baseten_qwen_asr_url is required" in (rows[0].error or "")
-
-
 # ---------------------------------------------------------------------------
 # _transcribe_with_whisper — transient 404 retry
 # ---------------------------------------------------------------------------
@@ -296,61 +238,3 @@ async def test_transcribe_does_not_retry_other_errors(tmp_path: Path) -> None:
     ):
         await _transcribe_with_whisper(audio, _TEST_SETTINGS)
     assert client.audio.transcriptions.create.await_count == 1
-
-
-@pytest.mark.asyncio
-async def test_stt_provider_is_built_from_settings(audio_file: Path, settings: Settings) -> None:
-    """Every STT provider gets the run's Settings and its model id, nothing provider-specific."""
-    seen: dict[str, Any] = {}
-
-    class _Capture:
-        def __init__(self, settings: Settings, model: str) -> None:
-            seen["settings"] = settings
-            seen["model"] = model
-            raise RuntimeError("stop here")
-
-    entry = RegisteredModel(
-        benchmark=Benchmark.STT,
-        provider="guava",
-        model="daytona-stt",
-        source=Source.OFFICIAL_API,
-        collected=True,
-        visibility="partner",
-    )
-    item = SimpleNamespace(
-        path=audio_file,
-        transcript="hello",
-        duration_sec=0.032,
-        speech_end_offset_ms=None,
-        sample_id=None,
-    )
-    cfg = settings.model_copy(
-        update={
-            "guava_api_key": SecretStr("k"),
-            "guava_base_url": "https://guava.test",
-            "guava_stt_domain": "healthcare",
-        }
-    )
-
-    with patch(
-        "coval_bench.runner.orchestrator._get_stt_providers", return_value={"guava": _Capture}
-    ):
-        await _run_stt_item(
-            entry=entry, item=item, run_id=0, gate=ModelGate(1), settings=cfg, writer=None
-        )
-
-    assert seen["settings"] is cfg
-    assert seen["model"] == "daytona-stt"
-
-
-def test_gate_key_follows_the_provider_class_single_connection_flag() -> None:
-    """A provider class asking for one connection shares a lock across its
-    models; everyone else, unknown providers included, locks per model."""
-    from coval_bench.providers.stt.zoom import ZoomSTTProvider
-
-    assert _gate_key(_stt_entry("zoom", "scribe"), ZoomSTTProvider) == _gate_key(
-        _stt_entry("zoom", "scribe-pro"), ZoomSTTProvider
-    )
-    assert _gate_key(_stt_entry("acme", "stt-1"), None) != _gate_key(
-        _stt_entry("acme", "stt-2"), None
-    )

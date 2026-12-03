@@ -6,7 +6,7 @@
 import asyncio
 import json
 import sys
-from typing import Any, Literal
+from typing import Literal
 
 import click
 
@@ -152,56 +152,6 @@ def tts_smoke(provider: str, model: str, voice: str, text: str) -> None:
         )
     )
     sys.exit(0 if ok else 1)
-
-
-@cli.command(name="probe")
-@click.option(
-    "--only",
-    "selectors",
-    multiple=True,
-    required=True,
-    help="provider/model to probe (repeatable), e.g. baseten/whisper-large-v3. "
-    "Runs regardless of registry status.",
-)
-@click.option("--samples", default=20, show_default=True, type=int, help="Dataset items per model.")
-@click.option(
-    "--concurrency",
-    default=1,
-    show_default=True,
-    type=int,
-    help="Concurrent items; keep at 1 for a single pinned replica.",
-)
-def probe(selectors: tuple[str, ...], samples: int, concurrency: int) -> None:
-    """Run dataset samples through selected models WITHOUT persisting (logs only).
-
-    For private latency checks of PENDING models from the production (in-region)
-    environment: writes nothing to the DB or public API, emits per-metric
-    aggregates as a single JSON line to stdout. Exits 2 if a selector matches no
-    registered model.
-    """
-    from coval_bench.config import get_settings
-    from coval_bench.db.conn import lifespan_pool
-    from coval_bench.db.registry_store import fetch_models
-    from coval_bench.runner.probe import run_probe
-
-    settings = get_settings()
-
-    async def _probe() -> Any:  # noqa: ANN401 — run_probe's aggregate payload
-        async with lifespan_pool(settings) as pool:
-            roster = await fetch_models(pool)
-            models = [m for m in roster if f"{m.provider}/{m.model}" in set(selectors)]
-            matched = {f"{m.provider}/{m.model}" for m in models}
-            missing = sorted(set(selectors) - matched)
-            if missing:
-                known = sorted({f"{m.provider}/{m.model}" for m in roster})
-                click.echo(f"Unknown model(s): {missing}. Known: {known}", err=True)
-                sys.exit(2)
-            return await run_probe(
-                settings=settings, models=models, sample_size=samples, concurrency=concurrency
-            )
-
-    results = asyncio.run(_probe())
-    click.echo(json.dumps({"event": "probe_results", "samples": samples, "results": results}))
 
 
 @cli.command(name="probe-latency")

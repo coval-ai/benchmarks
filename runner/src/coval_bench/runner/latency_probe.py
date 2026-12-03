@@ -45,7 +45,6 @@ from coval_bench.runner.orchestrator import (
     _truncate,
     _ttfa_transport_gate,
 )
-from coval_bench.runner.probe import _warmup
 
 if TYPE_CHECKING:
     from coval_bench.config import Settings
@@ -57,6 +56,28 @@ STT_PROBE_DATASET = "stt-probe-v1"
 TTS_PROBE_TEXT = "That's one small step for man, one giant leap for mankind."
 
 Origin = Literal["provider", "runner"]
+
+
+async def _warmup(models: list[RegisteredModel], settings: Settings) -> None:
+    """Run ``Provider.warmup()`` once for each selected model's provider."""
+    stt_providers = _get_stt_providers()
+    tts_providers = _get_tts_providers()
+    classes: set[Any] = set()
+    for entry in models:
+        registry = stt_providers if entry.benchmark is Benchmark.STT else tts_providers
+        cls = registry.get(entry.provider)
+        if cls is not None:
+            classes.add(cls)
+    if not classes:
+        return
+
+    ordered = list(classes)
+    outcomes = await asyncio.gather(
+        *(cls.warmup(settings=settings) for cls in ordered), return_exceptions=True
+    )
+    for cls, outcome in zip(ordered, outcomes, strict=False):
+        if isinstance(outcome, BaseException):
+            logger.warning("probe_warmup_failed", provider=cls.__name__, exc_info=outcome)
 
 
 @dataclass(frozen=True)

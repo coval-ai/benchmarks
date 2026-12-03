@@ -231,10 +231,8 @@ but the rule is the same.
 
 HTTP-pool warming lives in `runner/src/coval_bench/providers/_http_session.py`.
 Providers opt in by overriding `Provider.warmup()` in `providers/base.py`; the
-orchestrator invokes warmup on every enabled provider class before the
-dataset loop runs and tears down the pool in the run's `finally` block. The
-non-persisting probe (`coval-bench probe`) warms the same way, so its numbers
-are comparable to a scheduled run's.
+latency probe invokes warmup on every provider class it is about to call and
+tears down the pool when it finishes.
 
 Dedicated endpoints warm differently: rather than a connection, what needs
 warming is the replica behind it. Baseten scales these deployments on demand,
