@@ -80,6 +80,7 @@ dev = [
     "pip-licenses>=5.5.5",
     "pyarrow>=17",
     "pytest-xdist>=3.6",
+    "coval-bench[livekit]",
 ]
 
 [build-system]

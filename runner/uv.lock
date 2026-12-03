@@ -340,6 +340,7 @@ livekit = [
 [package.dev-dependencies]
 dev = [
     { name = "asgi-lifespan" },
+    { name = "coval-bench", extra = ["livekit"] },
     { name = "httpx" },
     { name = "pip-licenses" },
     { name = "pyarrow" },
@@ -397,6 +398,7 @@ provides-extras = ["google-stt", "google-tts", "hume-tts", "hf-parquet", "liveki
 [package.metadata.requires-dev]
 dev = [
     { name = "asgi-lifespan", specifier = ">=2.1.0" },
+    { name = "coval-bench", extras = ["livekit"] },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pip-licenses", specifier = ">=5.5.5" },
     { name = "pyarrow", specifier = ">=17" },
