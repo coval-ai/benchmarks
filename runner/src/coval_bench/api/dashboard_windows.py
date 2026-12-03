@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -51,7 +51,7 @@ async def require_window_state(conn: AsyncConnection[Any]) -> Snapshot:
 
 
 @asynccontextmanager
-async def dashboard_read(pool: AsyncConnectionPool[Any]) -> AsyncIterator[AsyncConnection[Any]]:
+async def dashboard_read(pool: AsyncConnectionPool[Any]) -> AsyncGenerator[AsyncConnection[Any]]:
     """Read saved state and rows in one transaction, including autocommit pools."""
     try:
         async with pool.connection() as conn, conn.transaction():

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from unittest.mock import patch
 
 import ormsgpack
@@ -20,12 +21,14 @@ from .conftest import make_pcm_bytes
 _VOICE = "9a9cf47702da476aa4629e2506d4a857"
 
 
-def _settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {
-        "fishaudio_api_key": SecretStr("test-fishaudio-key"),
-    }
-    base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+_API_KEY = SecretStr("test-fishaudio-key")
+
+
+def _settings(
+    *,
+    fishaudio_api_key: SecretStr | None = _API_KEY,
+) -> Settings:
+    return Settings(fishaudio_api_key=fishaudio_api_key)
 
 
 def _finish_events(pcm_chunks: list[bytes]) -> list[bytes | str]:
@@ -64,7 +67,7 @@ async def test_fishaudio_tts_happy_path(fishaudio_settings: Settings) -> None:
 @pytest.mark.asyncio
 async def test_fishaudio_tts_url_and_headers(fishaudio_settings: Settings) -> None:
     ws = FakeWebSocket(_finish_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
@@ -81,7 +84,7 @@ async def test_fishaudio_tts_url_and_headers(fishaudio_settings: Settings) -> No
 
     assert result.error is None
     assert captured["url"] == "wss://api.fish.audio/v1/tts/live"
-    headers = captured["kwargs"]["additional_headers"]  # type: ignore[index]
+    headers = captured["kwargs"]["additional_headers"]
     assert headers["Authorization"] == "Bearer test-fishaudio-key"
     assert headers["model"] == "s2.1-pro"
     assert "x-fish-datacenter" not in headers
@@ -92,7 +95,7 @@ async def test_fishaudio_tts_url_and_headers(fishaudio_settings: Settings) -> No
 @pytest.mark.asyncio
 async def test_fishaudio_tts_us_east_model_sets_datacenter(fishaudio_settings: Settings) -> None:
     ws = FakeWebSocket(_finish_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["kwargs"] = kwargs
@@ -106,7 +109,7 @@ async def test_fishaudio_tts_us_east_model_sets_datacenter(fishaudio_settings: S
     ):
         result = await provider.synthesize("Hello")
 
-    headers = captured["kwargs"]["additional_headers"]  # type: ignore[index]
+    headers = captured["kwargs"]["additional_headers"]
     assert headers["model"] == "s2.1-pro"
     assert headers["x-fish-datacenter"] == "us-east"
     assert provider.model == "s2.1-pro-us-east"

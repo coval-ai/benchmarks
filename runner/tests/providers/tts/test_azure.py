@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import struct
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -82,7 +83,7 @@ async def test_azure_tts_happy_path(fake_settings: Settings) -> None:
 @pytest.mark.asyncio
 async def test_azure_tts_url_and_subscription_key_header(fake_settings: Settings) -> None:
     ws = FakeWebSocket(_synthesis_frames([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
@@ -98,7 +99,7 @@ async def test_azure_tts_url_and_subscription_key_header(fake_settings: Settings
 
     assert result.error is None
     assert captured["url"] == "wss://eastus.tts.speech.microsoft.com/cognitiveservices/websocket/v1"
-    headers = captured["kwargs"]["additional_headers"]  # type: ignore[index]
+    headers = captured["kwargs"]["additional_headers"]
     assert headers["Ocp-Apim-Subscription-Key"] == "test-azure-key"
     assert result.audio_path is not None
     result.audio_path.unlink()

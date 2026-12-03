@@ -349,11 +349,13 @@ def test_observation_model_rejects_inconsistent_payloads() -> None:
     }
     artifact = _raw_artifact()
     with pytest.raises(ValueError, match="cannot repeat"):
-        Observation(**base, artifacts=[artifact, artifact])
+        Observation.model_validate(base | {"artifacts": [artifact, artifact]})
     with pytest.raises(ValueError, match="private gs:// object URI"):
         ObservationArtifact.model_validate(artifact.model_dump() | {"gcs_uri": "gs://private"})
     with pytest.raises(ValueError, match="failure_origin"):
-        Observation(**(base | {"status": ObservationStatus.FAILED}), error="provider error")
+        Observation.model_validate(
+            base | {"status": ObservationStatus.FAILED, "error": "provider error"}
+        )
 
 
 @pytest.mark.asyncio

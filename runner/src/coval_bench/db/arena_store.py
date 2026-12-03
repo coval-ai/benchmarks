@@ -10,7 +10,7 @@ are the source of truth; ratings are refit from them elsewhere.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
 from uuid import UUID
@@ -343,7 +343,7 @@ class ArenaStore:
         ]
 
     @asynccontextmanager
-    async def snapshot_lock(self) -> AsyncIterator[bool]:
+    async def snapshot_lock(self) -> AsyncGenerator[bool]:
         """Hold the global snapshot advisory lock; yield whether it was acquired.
 
         Non-blocking: ``pg_try_advisory_lock`` returns ``False`` at once if another

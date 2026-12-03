@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -216,7 +216,7 @@ def _invoke(
     monkeypatch: pytest.MonkeyPatch, store: _Store, raw: object
 ) -> tuple[int, str, list[Any]]:
     @asynccontextmanager
-    async def pool(settings: Settings) -> AsyncIterator[None]:
+    async def pool(settings: Settings) -> AsyncGenerator[None]:
         yield None
 
     def read(uri: str) -> tuple[list[ListedModel], list[str]]:

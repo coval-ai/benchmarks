@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
@@ -71,8 +73,8 @@ def test_binding_for_dataset_carries_the_anchor() -> None:
     assert binding_for_dataset("no-such-dataset") is None
 
 
-def _registry(**overrides: object) -> dict[str, object]:
-    base: dict[str, object] = {
+def _registry(**overrides: object) -> dict[str, Any]:
+    base: dict[str, Any] = {
         "personas": {
             "clean": {"label": "Clean", "description": "Baseline.", "order": 0},
             "hard": {"label": "Hard", "description": "Poor cell audio.", "order": 1},
@@ -85,10 +87,10 @@ def _registry(**overrides: object) -> dict[str, object]:
 
 def test_registry_accepts_rationale_keys_and_rejects_typos() -> None:
     ok = _registry()
-    ok["personas"]["hard"]["_coval"] = "Hard Difficulty"  # type: ignore[index]
+    ok["personas"]["hard"]["_coval"] = "Hard Difficulty"
     PersonaRegistry.model_validate(ok)
     typo = _registry()
-    typo["personas"]["hard"]["lable"] = "Hard"  # type: ignore[index]
+    typo["personas"]["hard"]["lable"] = "Hard"
     with pytest.raises(ValidationError, match="unknown key"):
         PersonaRegistry.model_validate(typo)
 
@@ -116,6 +118,6 @@ def test_registry_rejects_inconsistent_bindings(bindings: object, message: str) 
 
 def test_registry_rejects_gapped_orders() -> None:
     gapped = _registry()
-    gapped["personas"]["hard"]["order"] = 5  # type: ignore[index]
+    gapped["personas"]["hard"]["order"] = 5
     with pytest.raises(ValidationError, match="no gaps"):
         PersonaRegistry.model_validate(gapped)

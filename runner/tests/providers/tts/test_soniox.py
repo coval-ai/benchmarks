@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -52,7 +53,7 @@ async def test_soniox_tts_happy_path(fake_settings: Settings) -> None:
 @pytest.mark.asyncio
 async def test_soniox_tts_url_and_header_auth(fake_settings: Settings) -> None:
     ws = FakeWebSocket(_audio_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
@@ -69,9 +70,7 @@ async def test_soniox_tts_url_and_header_auth(fake_settings: Settings) -> None:
 
     assert result.error is None
     assert captured["url"] == _WS_URL
-    assert captured["kwargs"]["additional_headers"] == {  # type: ignore[index]
-        "Authorization": "Bearer test-soniox-key"
-    }
+    assert captured["kwargs"]["additional_headers"] == {"Authorization": "Bearer test-soniox-key"}
 
     config = json.loads(ws.sent[0])
     assert "api_key" not in config

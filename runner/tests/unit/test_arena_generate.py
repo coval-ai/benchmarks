@@ -18,6 +18,7 @@ from coval_bench.arena import generate as generate_module
 from coval_bench.arena import provider_health
 from coval_bench.arena.generate import generate_battle
 from coval_bench.config import Settings
+from coval_bench.db.arena_store import ArenaStore
 from coval_bench.db.models import Battle
 from coval_bench.providers.base import TTSResult
 from coval_bench.registries.benchmarks import Benchmark
@@ -78,7 +79,7 @@ def _fake_provider_cls(tmp_path: Path, fail_models: set[str]) -> type:
     return _FakeProvider
 
 
-class _FakeStore:
+class _FakeStore(ArenaStore):
     """Minimal ArenaStore stand-in: records inserts and assigns an id."""
 
     def __init__(self) -> None:
@@ -100,7 +101,7 @@ async def test_generate_battle_success(tmp_path: Path, monkeypatch: pytest.Monke
     prompt = "Your test results came back normal, so no follow-up is needed."
     battle = await generate_battle(
         settings,
-        store,  # type: ignore[arg-type]
+        store,
         prompt=prompt,
         domain="healthcare",
         pair=models,
@@ -135,7 +136,7 @@ async def test_generate_battle_skips_when_a_side_fails(
 
     battle = await generate_battle(
         settings,
-        store,  # type: ignore[arg-type]
+        store,
         prompt="Your claim has been approved and payment will arrive within five business days.",
         domain="insurance",
         pair=models,
@@ -160,7 +161,7 @@ async def test_generate_battle_uses_the_requested_gender(
 
     battle = await generate_battle(
         settings,
-        store,  # type: ignore[arg-type]
+        store,
         prompt="Your appointment has been moved to Thursday afternoon.",
         domain="healthcare",
         pair=models,
@@ -200,7 +201,7 @@ async def test_generate_battle_refuses_a_model_without_that_gender(
     with pytest.raises(ValueError, match="no male voice"):
         await generate_battle(
             settings,
-            store,  # type: ignore[arg-type]
+            store,
             prompt="This should never reach a provider.",
             domain="healthcare",
             pair=models,
@@ -285,7 +286,7 @@ async def test_a_dead_key_is_swapped_out_and_alerted(
 
     battle = await generate_battle(
         settings,
-        _FakeStore(),  # type: ignore[arg-type]
+        _FakeStore(),
         prompt="Your prescription is ready for pickup at the front counter.",
         domain="healthcare",
         pair=(dead, alive),
@@ -319,7 +320,7 @@ async def test_a_rate_limited_side_is_swapped_but_not_alerted(
 
     battle = await generate_battle(
         Settings(arena_audio_dir=tmp_path / "store"),
-        _FakeStore(),  # type: ignore[arg-type]
+        _FakeStore(),
         prompt="Your table for two is ready whenever you are.",
         domain="hospitality",
         pair=(limited, alive),
@@ -353,7 +354,7 @@ async def test_both_sides_dead_share_one_swap_budget(
 
     battle = await generate_battle(
         Settings(arena_audio_dir=tmp_path / "store"),
-        _FakeStore(),  # type: ignore[arg-type]
+        _FakeStore(),
         prompt="Both sides are out of credits.",
         domain="healthcare",
         pair=(dead_a, dead_b),
@@ -389,7 +390,7 @@ async def test_a_replacement_is_cancelled_by_the_remaining_deadline(
     started = time.monotonic()
     battle = await generate_battle(
         Settings(arena_audio_dir=tmp_path / "store"),
-        _FakeStore(),  # type: ignore[arg-type]
+        _FakeStore(),
         prompt="The stand-in hangs, and must not hold the request open.",
         domain="healthcare",
         pair=(dead, alive),
@@ -422,7 +423,7 @@ async def test_a_benched_provider_is_not_used_as_a_stand_in(
 
     battle = await generate_battle(
         Settings(arena_audio_dir=tmp_path / "store"),
-        _FakeStore(),  # type: ignore[arg-type]
+        _FakeStore(),
         prompt="The stand-in must not be a provider the benchmark says is dead.",
         domain="healthcare",
         pair=(dead, alive),
@@ -464,7 +465,7 @@ async def test_a_stand_in_without_that_gender_is_never_drawn(
 
     battle = await generate_battle(
         Settings(arena_audio_dir=tmp_path / "store"),
-        _FakeStore(),  # type: ignore[arg-type]
+        _FakeStore(),
         prompt="A male battle cannot be rescued by a female-only voice.",
         domain="healthcare",
         pair=(dead, alive),

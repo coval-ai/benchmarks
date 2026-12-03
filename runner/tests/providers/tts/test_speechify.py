@@ -22,12 +22,14 @@ from .conftest import make_pcm_bytes
 _VOICE = "geffen_32"
 
 
-def _settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {
-        "speechify_api_key": SecretStr("test-speechify-key"),
-    }
-    base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+_API_KEY = SecretStr("test-speechify-key")
+
+
+def _settings(
+    *,
+    speechify_api_key: SecretStr | None = _API_KEY,
+) -> Settings:
+    return Settings(speechify_api_key=speechify_api_key)
 
 
 def _install_mock(handler: Any) -> None:
