@@ -543,7 +543,7 @@ export interface paths {
         put?: never;
         /**
          * Start Admin Run
-         * @description Start one S2S model on one test set, on the personas, metrics and cases named.
+         * @description Start one S2S model on one test set, on the personas and metrics named.
          */
         post: operations["start_admin_run_v1_admin_runs_post"];
         delete?: never;
@@ -1355,8 +1355,6 @@ export interface components {
             personas?: string[] | null;
             /** Metrics */
             metrics?: string[] | null;
-            /** Test Cases */
-            test_cases?: string[] | null;
             /**
              * Force
              * @default false
@@ -1365,7 +1363,7 @@ export interface components {
         };
         /**
          * AdminRunOut
-         * @description The run that was started. ``test_cases`` is null when the test set's own apply.
+         * @description The run that was started.
          */
         AdminRunOut: {
             /** Execution */
@@ -1378,8 +1376,6 @@ export interface components {
             personas: string[];
             /** Metrics */
             metrics: string[];
-            /** Test Cases */
-            test_cases: string[] | null;
             /** Started By */
             started_by: string | null;
         };
