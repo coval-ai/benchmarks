@@ -115,11 +115,13 @@ def _scenario_ids(name: str, assets: _ScenarioVersion) -> ScenarioCovalIds:
     if field and assets.judge is None:
         raise ValueError(f"scenario map {name!r} has no judge")
     judge = {field: assets.judge.id} if field and assets.judge else {}
-    return ScenarioCovalIds(
-        test_set_id=assets.test_set_id,
-        agents=agents,
-        personas={condition: persona.id for condition, persona in assets.personas.items()},
-        **judge,
+    return ScenarioCovalIds.model_validate(
+        {
+            "test_set_id": assets.test_set_id,
+            "agents": agents,
+            "personas": {condition: persona.id for condition, persona in assets.personas.items()},
+            **judge,
+        }
     )
 
 

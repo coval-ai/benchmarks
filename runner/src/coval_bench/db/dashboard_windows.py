@@ -7,7 +7,7 @@ from __future__ import annotations
 import datetime as dt
 import time
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, LiteralString
 
 import psycopg
 import psycopg.rows
@@ -20,7 +20,7 @@ from coval_bench.registries.metrics import METRIC_VALUE_CONTRACTS
 
 logger = structlog.get_logger(__name__)
 
-WINDOW_VIEWS = {
+WINDOW_VIEWS: dict[str, LiteralString] = {
     "24h": "benchmarks_v2.results_24h",
     "7d": "benchmarks_v2.results_7d",
     "30d": "benchmarks_v2.results_30d",

@@ -6,7 +6,7 @@
 import asyncio
 import json
 import sys
-from typing import Any
+from typing import Any, Literal
 
 import click
 
@@ -212,7 +212,7 @@ def probe(selectors: tuple[str, ...], samples: int, concurrency: int) -> None:
     multiple=True,
     help="provider/model to probe (repeatable). Defaults to every collected shared model.",
 )
-def probe_latency(kind: str, selectors: tuple[str, ...]) -> None:
+def probe_latency(kind: Literal["stt", "tts"], selectors: tuple[str, ...]) -> None:
     """Send every model the same short input once and store the timings.
 
     One provider call per model with no retry, written to probe_results. A
@@ -225,7 +225,7 @@ def probe_latency(kind: str, selectors: tuple[str, ...]) -> None:
     summary = asyncio.run(
         run_latency_probes(
             settings=get_settings(),
-            kind=kind,  # type: ignore[arg-type]
+            kind=kind,
             only=frozenset(selectors) or None,
         )
     )
@@ -251,7 +251,7 @@ def probe_latency(kind: str, selectors: tuple[str, ...]) -> None:
     type=float,
     help="Stop starting new items after this long; the next run carries on.",
 )
-def sweep(kind: str, selectors: tuple[str, ...], max_minutes: float) -> None:
+def sweep(kind: Literal["stt", "tts"], selectors: tuple[str, ...], max_minutes: float) -> None:
     """Run every dataset item through each model once per model version.
 
     Opens a sweep for each model version and dataset that has none and queues
@@ -264,7 +264,7 @@ def sweep(kind: str, selectors: tuple[str, ...], max_minutes: float) -> None:
     summary = asyncio.run(
         run_sweeps(
             settings=get_settings(),
-            kind=kind,  # type: ignore[arg-type]
+            kind=kind,
             only=frozenset(selectors) or None,
             max_minutes=max_minutes,
         )

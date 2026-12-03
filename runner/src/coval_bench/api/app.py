@@ -232,7 +232,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Rate limiting (ADR-013) — in-memory per-instance; see ratelimit.py for caveat.
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     app.add_middleware(SlowAPIMiddleware)
 
     app.add_middleware(RequestLoggingMiddleware)
