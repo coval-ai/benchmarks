@@ -80,6 +80,7 @@ _STT_KEY_FIELDS = (
     "baseten_api_key",
     "cartesia_api_key",
     "cloudflare_api_key",
+    "deepdub_api_key",
     "deepgram_api_key",
     "elevenlabs_api_key",
     "fishaudio_api_key",
