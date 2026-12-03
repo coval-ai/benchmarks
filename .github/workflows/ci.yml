@@ -69,9 +69,9 @@ jobs:
       # -----------------------------------------------------------------------
       # Type checking
       # -----------------------------------------------------------------------
-      - name: mypy strict
+      - name: ty
         working-directory: runner
-        run: uv run mypy --strict src tests
+        run: uv run ty check src tests
 
       # -----------------------------------------------------------------------
       # Tests

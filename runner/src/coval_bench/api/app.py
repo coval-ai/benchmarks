@@ -189,7 +189,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tracer_provider.shutdown()
             if posthog_client is not None:
                 try:
-                    posthog_client.shutdown()  # type: ignore[no-untyped-call]
+                    posthog_client.shutdown()
                 except Exception:
                     logger.warning("posthog_shutdown_failed", exc_info=True)
                 atexit.unregister(posthog_client.shutdown)
@@ -232,7 +232,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Rate limiting (ADR-013) — in-memory per-instance; see ratelimit.py for caveat.
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)  # ty: ignore[invalid-argument-type]
     app.add_middleware(SlowAPIMiddleware)
 
     app.add_middleware(RequestLoggingMiddleware)

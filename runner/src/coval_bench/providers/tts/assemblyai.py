@@ -96,7 +96,7 @@ class AssemblyAITTSProvider(TTSProvider):
             async with self._client.audio.speech.with_streaming_response.create(
                 model=self._model,
                 # The SDK types voice as required; NOT_GIVEN drops it from the body.
-                voice=NOT_GIVEN,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+                voice=NOT_GIVEN,  # ty: ignore[invalid-argument-type]
                 input=text,
                 response_format="pcm",
                 extra_body={"voice_id": self._voice},

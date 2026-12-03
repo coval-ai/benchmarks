@@ -28,7 +28,7 @@ from datetime import datetime
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, LiteralString
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
@@ -572,6 +572,15 @@ def _insert_models(conn: psycopg.Connection[Any], models: Sequence[RegisteredMod
                 "INSERT INTO benchmarks_v2.model_tags (model_id, tag) VALUES (%s, %s)",
                 (row[0], str(tag)),
             )
+
+
+def fetch_value(
+    conn: psycopg.Connection[Any], sql: LiteralString, params: Sequence[Any] = ()
+) -> Any:
+    """Run *sql* and return the first column of its one row."""
+    row = conn.execute(sql, params).fetchone()
+    assert row is not None
+    return row[0]
 
 
 def add_models(postgresql: Any, *models: RegisteredModel) -> None:

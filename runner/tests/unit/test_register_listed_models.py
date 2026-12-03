@@ -273,7 +273,7 @@ def test_a_refusal_fails_the_command_and_says_which_entry(
 @pytest.mark.parametrize(
     "error",
     [
-        GoogleAuthError("token for sa@private-bucket"),  # type: ignore[no-untyped-call]
+        GoogleAuthError("token for sa@private-bucket"),
         RuntimeError("gs://private-bucket"),
     ],
 )

@@ -1,7 +1,7 @@
 """Offline: compute per-clip speech-end offsets (ms) for the STT dataset.
 
 Standalone dev tool — NOT part of the runner, NOT under src/ (so it is not
-subject to the mypy --strict gate). Requires silero-vad + soundfile installed
+subject to the type check gate). Requires silero-vad + soundfile installed
 separately; they are deliberately not runner dependencies:
 
     uv pip install silero-vad soundfile

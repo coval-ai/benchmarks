@@ -24,8 +24,8 @@ texttospeech = pytest.importorskip(
     reason="google-cloud-texttospeech not installed; install with: uv sync --extra google-tts",
 )
 
+import coval_bench.providers.tts.google as google_tts  # noqa: E402
 from coval_bench.config import Settings  # noqa: E402
-from coval_bench.providers.tts import google as google_tts  # noqa: E402
 from coval_bench.providers.tts.google import SAMPLE_RATE, GoogleTTSProvider  # noqa: E402
 
 from .conftest import make_pcm_bytes  # noqa: E402

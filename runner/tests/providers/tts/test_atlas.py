@@ -139,7 +139,7 @@ async def test_ttfa_excludes_session_setup(fake_settings: Settings) -> None:
             clock["t"] += 5.0
         await original_send(msg)
 
-    ws.send = send  # type: ignore[method-assign]
+    ws.send = send
 
     with (
         patch("websockets.asyncio.client.connect", return_value=ws),

@@ -13,16 +13,23 @@ from httpx import AsyncClient
 from coval_bench.registries import RegisteredModel
 from coval_bench.registries.benchmarks import Benchmark
 from coval_bench.registries.models import Architecture
-from tests.api.conftest import COVAL_ORG, EA_ORG, _make_db_url, add_models, bearer
+from tests.api.conftest import (
+    COVAL_ORG,
+    EA_ORG,
+    _make_db_url,
+    add_models,
+    bearer,
+    fetch_value,
+)
 
 
 def _half_done_sweep(postgresql: Any) -> int:
     """An unfinished sweep with two results, one item queued and one out of tries."""
     conn: Any
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
-        model_id = conn.execute(  # ty: ignore[not-subscriptable]
-            "SELECT id FROM benchmarks_v2.models WHERE provider = 'seed' AND model = 'stt'"
-        ).fetchone()[0]
+        model_id = fetch_value(
+            conn, "SELECT id FROM benchmarks_v2.models WHERE provider = 'seed' AND model = 'stt'"
+        )
         conn.execute(
             "INSERT INTO benchmarks_v2.benchmarks"
             " (slug, modality, name, visibility, updated_by_user_id)"
@@ -32,19 +39,21 @@ def _half_done_sweep(postgresql: Any) -> int:
             "INSERT INTO benchmarks_v2.benchmark_datasets (dataset_id, benchmark, condition)"
             " VALUES ('stt-wildasr-clean', 'stt-wildasr', 'clean')"
         )
-        sweep_id = conn.execute(  # ty: ignore[not-subscriptable]
+        sweep_id = fetch_value(
+            conn,
             "INSERT INTO benchmarks_v2.sweeps"
             " (model_id, model_version, dataset_id, dataset_version)"
             " VALUES (%s, 1, 'stt-wildasr-clean', '1.1.0') RETURNING id",
             (model_id,),
-        ).fetchone()[0]
-        result_id = conn.execute(  # ty: ignore[not-subscriptable]
+        )
+        result_id = fetch_value(
+            conn,
             "INSERT INTO benchmarks_v2.sweep_results"
             " (sweep_id, sample_id, transcript, timings, audio_uri)"
             " VALUES (%s, 'a', 'hello there', '{\"ttfs_seconds\": 0.12}', 'gs://bucket/a.wav')"
             " RETURNING id",
             (sweep_id,),
-        ).fetchone()[0]
+        )
         conn.execute(
             "INSERT INTO benchmarks_v2.sweep_scores"
             " (sweep_result_id, metric, metric_version, errors, reference_units)"
@@ -173,18 +182,20 @@ def _s2s_sweep(postgresql: Any) -> int:
     )
     conn: Any
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
-        sweep_id = conn.execute(  # ty: ignore[not-subscriptable]
+        sweep_id = fetch_value(
+            conn,
             "INSERT INTO benchmarks_v2.sweeps"
             " (model_id, model_version, dataset_id, dataset_version)"
             " SELECT id, 1, 'id_roulette', 'abc' FROM benchmarks_v2.models"
-            " WHERE provider = 'acme' AND model = 'live-1' RETURNING id"
-        ).fetchone()[0]
-        result_id = conn.execute(  # ty: ignore[not-subscriptable]
+            " WHERE provider = 'acme' AND model = 'live-1' RETURNING id",
+        )
+        result_id = fetch_value(
+            conn,
             "INSERT INTO benchmarks_v2.s2s_results"
             " (sweep_id, test_case, persona, repeat, simulation_id)"
             " VALUES (%s, 'card-1', 'quiet room', 1, 'sim-done') RETURNING id",
             (sweep_id,),
-        ).fetchone()[0]
+        )
         conn.execute(
             "INSERT INTO benchmarks_v2.s2s_scores"
             " (s2s_result_id, metric, metric_version, value, reference_units)"

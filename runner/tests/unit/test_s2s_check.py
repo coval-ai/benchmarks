@@ -173,7 +173,7 @@ def test_unreadable_scenario_map_exits_with_a_message(
     from google.api_core.exceptions import Forbidden
 
     def _forbidden(bucket: str, key: str) -> None:
-        raise Forbidden("no storage.objects.get")  # type: ignore[no-untyped-call]
+        raise Forbidden("no storage.objects.get")
 
     monkeypatch.setattr("coval_bench.gcs.read_json", _forbidden)
     path = tmp_path / "env.json"

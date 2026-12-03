@@ -149,4 +149,4 @@ def test_short_run_with_no_refit_is_still_finite() -> None:
 )
 def test_tune_scale_rejects_invalid_params(kwargs: dict[str, object]) -> None:
     with pytest.raises(ValueError):
-        tune_scale(_ROSTER, **kwargs)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        tune_scale(_ROSTER, **kwargs)  # ty: ignore[invalid-argument-type]

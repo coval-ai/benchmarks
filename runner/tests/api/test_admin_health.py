@@ -11,7 +11,7 @@ from typing import Any
 import psycopg
 from httpx import AsyncClient
 
-from tests.api.conftest import COVAL_ORG, EA_ORG, _make_db_url, bearer
+from tests.api.conftest import COVAL_ORG, EA_ORG, _make_db_url, bearer, fetch_value
 
 ADMIN = bearer(sub="user_admin", org_id=COVAL_ORG, email="admin@coval.dev")
 NOW = datetime.now(UTC)
@@ -78,7 +78,7 @@ async def test_health_lists_each_probed_model_with_its_latest_failure(
 
 async def test_a_401_is_reported_as_an_auth_failure(client: AsyncClient, postgresql: Any) -> None:
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
-        model_id = conn.execute("SELECT id FROM benchmarks_v2.models LIMIT 1").fetchone()[0]  # type: ignore[index]  # ty: ignore[not-subscriptable]
+        model_id = fetch_value(conn, "SELECT id FROM benchmarks_v2.models LIMIT 1")
         _probe(conn, model_id, 1, error="request failed", origin="runner", status_code=401)
 
     failure = (await client.get("/v1/admin/provider-health", headers=ADMIN)).json()["models"][0][

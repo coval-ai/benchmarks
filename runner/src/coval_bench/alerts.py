@@ -64,7 +64,7 @@ def publish_coval_failure(
         import google.auth.transport.requests
 
         credentials, _ = google.auth.default(scopes=[PUBSUB_SCOPE])
-        credentials.refresh(google.auth.transport.requests.Request())  # type: ignore[no-untyped-call]
+        credentials.refresh(google.auth.transport.requests.Request())
         data = base64.b64encode(json.dumps(message).encode()).decode()
         response = httpx.post(
             f"https://pubsub.googleapis.com/v1/{topic}:publish",

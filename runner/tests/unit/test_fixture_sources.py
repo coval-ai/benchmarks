@@ -30,7 +30,7 @@ class _Blob:
 
     def download_as_bytes(self) -> bytes:
         if self._key not in self._store:
-            raise NotFound(self._key)  # type: ignore[no-untyped-call]
+            raise NotFound(self._key)
         self.downloads += 1
         return self._store[self._key]
 

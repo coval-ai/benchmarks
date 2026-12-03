@@ -52,7 +52,7 @@ def _token() -> str:
     import google.auth.transport.requests
 
     credentials, _ = google.auth.default(scopes=[RUN_SCOPE])
-    credentials.refresh(google.auth.transport.requests.Request())  # type: ignore[no-untyped-call]
+    credentials.refresh(google.auth.transport.requests.Request())
     return str(credentials.token)
 
 
