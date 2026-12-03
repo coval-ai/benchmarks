@@ -479,9 +479,9 @@ def test_empty_dataset_identities_are_rejected(tmp_path: Path) -> None:
         "duration_sec": 1.0,
     }
     with pytest.raises(ValidationError):
-        STTManifestItem(path="", **stt_fields)
+        STTManifestItem.model_validate(stt_fields | {"path": ""})
     with pytest.raises(ValidationError):
-        STTManifestItem(path="audio/test.wav", sample_id="", **stt_fields)
+        STTManifestItem.model_validate(stt_fields | {"path": "audio/test.wav", "sample_id": ""})
     with pytest.raises(ValidationError):
         DatasetItem(
             path=tmp_path / "test.wav",

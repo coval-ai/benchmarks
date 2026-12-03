@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -26,13 +27,15 @@ from .conftest import make_pcm_bytes
 _WS_URL = "wss://model-test.api.baseten.co/environments/production/websocket"
 
 
-def _settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {
-        "baseten_api_key": SecretStr("test-baseten-key"),
-        "baseten_qwen_url": _WS_URL,
-    }
-    base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+_API_KEY = SecretStr("test-baseten-key")
+
+
+def _settings(
+    *,
+    baseten_api_key: SecretStr | None = _API_KEY,
+    baseten_qwen_url: str | None = _WS_URL,
+) -> Settings:
+    return Settings(baseten_api_key=baseten_api_key, baseten_qwen_url=baseten_qwen_url)
 
 
 def _done_events(pcm_chunks: list[bytes]) -> list[bytes | str]:
@@ -69,7 +72,7 @@ async def test_baseten_tts_happy_path(baseten_settings: Settings) -> None:
 @pytest.mark.asyncio
 async def test_baseten_tts_url_and_header_auth(baseten_settings: Settings) -> None:
     ws = FakeWebSocket(_done_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
@@ -86,7 +89,7 @@ async def test_baseten_tts_url_and_header_auth(baseten_settings: Settings) -> No
 
     assert result.error is None
     assert captured["url"] == _WS_URL
-    headers = captured["kwargs"]["additional_headers"]  # type: ignore[index]
+    headers = captured["kwargs"]["additional_headers"]
     assert headers["Authorization"] == "Api-Key test-baseten-key"
     if result.audio_path is not None:
         result.audio_path.unlink()

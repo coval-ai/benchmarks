@@ -23,12 +23,14 @@ _MODEL = "dd-etts-3.3"
 _VOICE = "f60bad7d-1667-42ff-8410-e60b71d0cc34"
 
 
-def _settings(**overrides: object) -> Settings:
-    values: dict[str, object] = {
-        "deepdub_api_key": SecretStr("test-deepdub-key"),
-    }
-    values.update(overrides)
-    return Settings(**values)  # type: ignore[arg-type]
+_API_KEY = SecretStr("test-deepdub-key")
+
+
+def _settings(
+    *,
+    deepdub_api_key: SecretStr | None = _API_KEY,
+) -> Settings:
+    return Settings(deepdub_api_key=deepdub_api_key)
 
 
 def _welcome() -> str:

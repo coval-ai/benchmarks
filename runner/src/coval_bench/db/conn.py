@@ -24,7 +24,7 @@ Notes
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -68,7 +68,7 @@ async def get_pool(
 @asynccontextmanager
 async def lifespan_pool(
     settings: Settings,
-) -> AsyncIterator[AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]]]:
+) -> AsyncGenerator[AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]]]:
     """Async context manager suitable for FastAPI's lifespan handler.
 
     Opens the pool on enter, closes it on exit (even on exception).
@@ -76,7 +76,7 @@ async def lifespan_pool(
     Example (FastAPI)::
 
         @asynccontextmanager
-        async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             async with lifespan_pool(get_settings()) as pool:
                 app.state.pool = pool
                 yield

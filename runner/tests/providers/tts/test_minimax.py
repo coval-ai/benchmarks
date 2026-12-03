@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -20,12 +21,14 @@ from .conftest import make_pcm_bytes
 _VOICE = "English_expressive_narrator"
 
 
-def _settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {
-        "minimax_api_key": SecretStr("test-minimax-key"),
-    }
-    base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+_API_KEY = SecretStr("test-minimax-key")
+
+
+def _settings(
+    *,
+    minimax_api_key: SecretStr | None = _API_KEY,
+) -> Settings:
+    return Settings(minimax_api_key=minimax_api_key)
 
 
 def _ok(event: str, **extra: object) -> str:
@@ -67,7 +70,7 @@ async def test_minimax_tts_happy_path(minimax_settings: Settings) -> None:
 @pytest.mark.asyncio
 async def test_minimax_tts_url_and_headers(minimax_settings: Settings) -> None:
     ws = FakeWebSocket(_session_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
@@ -84,7 +87,7 @@ async def test_minimax_tts_url_and_headers(minimax_settings: Settings) -> None:
 
     assert result.error is None
     assert captured["url"] == "wss://api.minimax.io/ws/v1/t2a_v2"
-    headers = captured["kwargs"]["additional_headers"]  # type: ignore[index]
+    headers = captured["kwargs"]["additional_headers"]
     assert headers["Authorization"] == "Bearer test-minimax-key"
     if result.audio_path is not None:
         result.audio_path.unlink()

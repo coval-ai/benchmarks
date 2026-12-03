@@ -36,13 +36,15 @@ def _wav(pcm: bytes, sample_rate: int = 16000) -> bytes:
     return buffer.getvalue()
 
 
-def _settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {
-        "guava_base_url": _BASE_URL,
-        "guava_api_key": SecretStr("test-guava-key"),
-    }
-    base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+_API_KEY = SecretStr("test-guava-key")
+
+
+def _settings(
+    *,
+    guava_base_url: str | None = _BASE_URL,
+    guava_api_key: SecretStr | None = _API_KEY,
+) -> Settings:
+    return Settings(guava_base_url=guava_base_url, guava_api_key=guava_api_key)
 
 
 def _install_mock(handler: Any) -> None:

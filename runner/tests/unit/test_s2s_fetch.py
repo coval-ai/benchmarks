@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -170,10 +170,12 @@ def _every_s2s_row() -> list[RegisteredModel]:
         if name.startswith("coval_s2s_") and name.endswith("_agent_id")
     }
     agent_fields["coval_s2s_scenarios"] = {
-        slug: ScenarioCovalIds(
-            test_set_id="x",
-            agents={model: "x" for _provider, model in specs.SCENARIO_MODELS},
-            **_JUDGE_FIELDS.get(slug, {}),
+        slug: ScenarioCovalIds.model_validate(
+            {
+                "test_set_id": "x",
+                "agents": {model: "x" for _provider, model in specs.SCENARIO_MODELS},
+                **_JUDGE_FIELDS.get(slug, {}),
+            }
         )
         for slug in SCENARIO_SLUGS
     }
@@ -1112,7 +1114,7 @@ async def test_fetch_and_write_v2v_per_provider(monkeypatch: pytest.MonkeyPatch)
     client = _fake_client(_list_json(_bank_run()), BANK_RUN_JSON)
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     monkeypatch.setattr(fetch_v2v, "coval_client", lambda _s: client)
@@ -1145,7 +1147,7 @@ async def test_fetch_and_write_skips_an_arm_with_no_registry_row(
     writer = _stub_writer()
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     fetch_one = AsyncMock(return_value=(RunStatus.SUCCEEDED, 0))
@@ -1180,7 +1182,7 @@ async def _fetch_with_stepfun_retired(
     )
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     async def _fetch_one(*_args: Any, **kwargs: Any) -> tuple[RunStatus, int]:
@@ -1282,7 +1284,7 @@ async def test_fetch_and_write_fetches_the_platform_agents(
     writer = _stub_writer()
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     fetch_one = AsyncMock(return_value=(RunStatus.SUCCEEDED, 0))
@@ -1384,7 +1386,7 @@ async def test_fetch_and_write_filters_agents_and_allows_llm_without_v2v(
     writer = _stub_writer()
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     fetch_one = AsyncMock(return_value=(RunStatus.SUCCEEDED, 0))
@@ -1606,7 +1608,7 @@ async def test_samples_publish_without_the_shared_test_set(
     client = _fake_client(_list_json(_bank_run()), BANK_RUN_JSON)
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     publish = AsyncMock(return_value=1)
@@ -1652,7 +1654,7 @@ async def test_each_dataset_publishes_its_own_sample_tick(
     client = _fake_client(list_json, BANK_RUN_JSON)
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     publish = AsyncMock(return_value=1)
@@ -1688,7 +1690,7 @@ async def test_fetch_and_write_v2v_noop_tick_succeeds(
     client = _fake_client(_list_json(_bank_run()), {})
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     monkeypatch.setattr(fetch_v2v, "coval_client", lambda _s: client)
@@ -3139,7 +3141,7 @@ async def test_fetch_and_write_v2v_propagates_capture_gate(
         writer.refresh_window_views.side_effect = RuntimeError("snapshot unavailable")
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     fetch_one = AsyncMock(return_value=(RunStatus.SUCCEEDED, 0))
@@ -3303,7 +3305,7 @@ async def test_scenario_personas_do_not_need_the_shared_test_set(
     fetch_one = AsyncMock(return_value=(RunStatus.SUCCEEDED, 0))
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     monkeypatch.setattr(fetch_v2v, "coval_client", lambda _s: client)
@@ -3392,7 +3394,7 @@ async def test_adherence_scenarios_fetch_with_their_own_judge_ids(
     fetch_one = AsyncMock(return_value=(RunStatus.SUCCEEDED, 0))
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     monkeypatch.setattr(fetch_v2v, "coval_client", lambda _s: client)
@@ -3453,7 +3455,7 @@ async def test_fetch_and_write_fetches_corral_agents_for_the_interruption_suites
     writer = _stub_writer()
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     async def _find(_client: Any, customer_agent_id: str, *, workspace_id: str) -> str | None:
@@ -3509,7 +3511,7 @@ async def test_fetch_marks_a_failed_corral_lookup_failed_and_skips_retired_model
     looked_up: list[str] = []
 
     @contextlib.asynccontextmanager
-    async def _fake_pool(_settings: Any) -> AsyncIterator[MagicMock]:
+    async def _fake_pool(_settings: Any) -> AsyncGenerator[MagicMock]:
         yield MagicMock()
 
     async def _find(_client: Any, customer_agent_id: str, *, workspace_id: str) -> str | None:

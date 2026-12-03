@@ -173,15 +173,15 @@ async def test_retry_telemetry_captures_diagnostics_and_ignores_callback_errors(
 
 
 @pytest.mark.parametrize(
-    ("field", "value"),
+    "result",
     [
-        ("ttft_seconds", 0.4),
-        ("audio_to_final_seconds", 1.2),
-        ("complete_transcript", "hello"),
+        TranscriptionResult(provider="deepgram", ttft_seconds=0.4),
+        TranscriptionResult(provider="deepgram", audio_to_final_seconds=1.2),
+        TranscriptionResult(provider="deepgram", complete_transcript="hello"),
     ],
 )
 def test_stt_silent_failure_ignores_a_result_that_produced_something(
-    field: str, value: object
+    result: TranscriptionResult,
 ) -> None:
     """Any real measurement means the item is not a silent failure.
 
@@ -189,8 +189,6 @@ def test_stt_silent_failure_ignores_a_result_that_produced_something(
     still yields a valid TTFT/AudioToFinal. Failing the item on an empty transcript
     alone would discard real latency data and shrink sample counts.
     """
-    result = TranscriptionResult(provider="deepgram", **{field: value})  # type: ignore[arg-type]
-
     assert _stt_silent_failure(result) is None
 
 

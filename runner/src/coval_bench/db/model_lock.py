@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -30,7 +30,7 @@ def model_lock_key(entry: RegisteredModel, provider_cls: Any) -> str:  # noqa: A
 @asynccontextmanager
 async def model_lock(
     pool: AsyncConnectionPool[Any], key: str, *, timeout_s: float
-) -> AsyncIterator[bool]:
+) -> AsyncGenerator[bool]:
     """Hold *key*'s lock. Yields False if another job still has it after *timeout_s*."""
     async with pool.connection() as conn:
         try:
@@ -52,7 +52,7 @@ async def model_lock(
 
 
 @asynccontextmanager
-async def model_claim(pool: AsyncConnectionPool[Any], key: str) -> AsyncIterator[bool]:
+async def model_claim(pool: AsyncConnectionPool[Any], key: str) -> AsyncGenerator[bool]:
     """Claim *key* for as long as the block runs. Yields False at once if another job has it.
 
     A claim is separate from the model lock. The lock is held for one provider call, so a

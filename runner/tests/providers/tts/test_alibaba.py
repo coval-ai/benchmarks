@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -21,12 +22,15 @@ from .conftest import make_pcm_bytes
 _MODEL = "qwen3-tts-flash-realtime"
 
 
-def _settings(**overrides: object) -> Settings:
-    base: dict[str, object] = {
-        "alibaba_api_key": SecretStr("test-alibaba-key"),
-    }
-    base.update(overrides)
-    return Settings(**base)  # type: ignore[arg-type]
+_API_KEY = SecretStr("test-alibaba-key")
+
+
+def _settings(
+    *,
+    alibaba_api_key: SecretStr | None = _API_KEY,
+    alibaba_tts_url: str | None = None,
+) -> Settings:
+    return Settings(alibaba_api_key=alibaba_api_key, alibaba_tts_url=alibaba_tts_url)
 
 
 def _delta_event(pcm: bytes) -> str:
@@ -73,7 +77,7 @@ async def test_alibaba_tts_happy_path(alibaba_settings: Settings) -> None:
 @pytest.mark.asyncio
 async def test_alibaba_tts_url_and_header_auth(alibaba_settings: Settings) -> None:
     ws = FakeWebSocket(_session_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
@@ -92,7 +96,7 @@ async def test_alibaba_tts_url_and_header_auth(alibaba_settings: Settings) -> No
     assert captured["url"] == (
         f"wss://dashscope-intl.aliyuncs.com/api-ws/v1/realtime?model={_MODEL}"
     )
-    headers = captured["kwargs"]["additional_headers"]  # type: ignore[index]
+    headers = captured["kwargs"]["additional_headers"]
     assert headers["Authorization"] == "Bearer test-alibaba-key"
     if result.audio_path is not None:
         result.audio_path.unlink()
@@ -101,7 +105,7 @@ async def test_alibaba_tts_url_and_header_auth(alibaba_settings: Settings) -> No
 @pytest.mark.asyncio
 async def test_alibaba_tts_url_override(alibaba_settings: Settings) -> None:
     ws = FakeWebSocket(_session_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
@@ -125,7 +129,7 @@ async def test_alibaba_tts_url_override(alibaba_settings: Settings) -> None:
 @pytest.mark.asyncio
 async def test_alibaba_tts_url_override_with_query_string(alibaba_settings: Settings) -> None:
     ws = FakeWebSocket(_session_events([make_pcm_bytes(240)]))
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     def connect_side_effect(url: str, **kwargs: object) -> FakeWebSocket:
         captured["url"] = url
