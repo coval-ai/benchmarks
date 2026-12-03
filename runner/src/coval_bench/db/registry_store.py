@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, LiteralString
 
 import psycopg
 import psycopg.errors
@@ -219,7 +219,7 @@ _SELECT_MODELS_BEFORE_DISPLAY_NAME = _SELECT_MODELS_BEFORE_AGENT_KIND.replace(
 _SELECT_MODELS_BEFORE_COLOR = _SELECT_MODELS_BEFORE_DISPLAY_NAME.replace(
     "m.color,", "NULL AS color,"
 )
-_SELECT_MODELS_SHAPES = (
+_SELECT_MODELS_SHAPES: tuple[LiteralString, ...] = (
     _SELECT_MODELS,
     _SELECT_MODELS_BEFORE_PRICE,
     _SELECT_MODELS_BEFORE_UPDATED_BY_ORG,
@@ -319,7 +319,7 @@ class RegistryStore:
     @staticmethod
     async def _select_models(
         conn: psycopg.AsyncConnection[psycopg.rows.DictRow],
-        clause: str,
+        clause: LiteralString,
         params: tuple[Any, ...],
     ) -> list[psycopg.rows.DictRow]:
         """Read model rows, falling back to older shapes while a column is missing."""

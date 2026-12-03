@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import AsyncIterator, Hashable
+from collections.abc import AsyncGenerator, Hashable
 from contextlib import asynccontextmanager
 
 
@@ -27,13 +27,13 @@ class ModelGate:
         self._locks: defaultdict[Hashable, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     @asynccontextmanager
-    async def slot(self, key: Hashable) -> AsyncIterator[None]:
+    async def slot(self, key: Hashable) -> AsyncGenerator[None]:
         """Hold *key*'s lock and one global slot for the duration of a request."""
         async with self._locks[key], self._global:
             yield
 
     @asynccontextmanager
-    async def shared(self) -> AsyncIterator[None]:
+    async def shared(self) -> AsyncGenerator[None]:
         """Hold one global slot without pinning a model; for side work such as uploads."""
         async with self._global:
             yield

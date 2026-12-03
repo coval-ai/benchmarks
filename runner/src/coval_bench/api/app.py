@@ -16,7 +16,7 @@ and all routers.
 from __future__ import annotations
 
 import atexit
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import cast
 
@@ -131,7 +131,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     resolved: Settings = settings if settings is not None else get_settings()
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         configure_logging(level=resolved.log_level)
         logger.info("api_startup")
         posthog_client: Posthog | None = None
@@ -232,7 +232,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # Rate limiting (ADR-013) — in-memory per-instance; see ratelimit.py for caveat.
     app.state.limiter = limiter
-    app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(RateLimitExceeded, _rate_limit_handler)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     app.add_middleware(SlowAPIMiddleware)
 
     app.add_middleware(RequestLoggingMiddleware)

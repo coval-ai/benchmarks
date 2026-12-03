@@ -25,7 +25,7 @@ import asyncio
 import datetime as dt
 from collections import defaultdict
 from dataclasses import asdict
-from typing import Any
+from typing import Any, LiteralString
 
 import structlog
 from cachetools import TTLCache
@@ -195,7 +195,12 @@ _PERCENTILE_VALUE_KEYS: dict[str, tuple[str, str]] = {
     "TTFARoundtrip": ("TTFA", "roundtrip"),
     "TTFALeadingSilence": ("TTFA", "leading_silence"),
 }
-_PERCENTILE_COLUMNS = {"p50": "b.p50", "p90": "b.p90", "p95": "b.p95", "p100": "b.max_value"}
+_PERCENTILE_COLUMNS: dict[str, LiteralString] = {
+    "p50": "b.p50",
+    "p90": "b.p90",
+    "p95": "b.p95",
+    "p100": "b.max_value",
+}
 
 _STALE_QUEUE_SQL = """
 SELECT EXISTS (SELECT 1 FROM benchmarks_v2.dashboard_rollup_queue
@@ -222,7 +227,7 @@ def _timeline_grain(duration: dt.timedelta) -> str:
     return "1h" if duration <= dt.timedelta(hours=200) else "4h"
 
 
-def _percentile_sql(statistic: str) -> str:
+def _percentile_sql(statistic: str) -> LiteralString:
     return _PERCENTILE_SQL.format(column=_PERCENTILE_COLUMNS[statistic])
 
 

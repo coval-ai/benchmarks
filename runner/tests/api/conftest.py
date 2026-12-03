@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime
 from importlib import import_module
@@ -648,7 +648,7 @@ async def app(
     PoolType = AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]]
 
     @asynccontextmanager
-    async def fresh_lifespan_pool(s: Settings) -> AsyncIterator[PoolType]:
+    async def fresh_lifespan_pool(s: Settings) -> AsyncGenerator[PoolType]:
         pool: PoolType = AsyncConnectionPool(
             conninfo=str(s.database_url),
             min_size=1,
@@ -704,7 +704,7 @@ def app_factory(
             monkeypatch.setenv(key, value)
 
         @asynccontextmanager
-        async def stub_lifespan_pool(s: Settings) -> AsyncIterator[MagicMock]:
+        async def stub_lifespan_pool(s: Settings) -> AsyncGenerator[MagicMock]:
             yield MagicMock()
 
         monkeypatch.setattr("coval_bench.api.app.lifespan_pool", stub_lifespan_pool)

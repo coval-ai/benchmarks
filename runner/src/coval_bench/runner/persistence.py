@@ -74,7 +74,7 @@ class FrozenEvaluation(BaseModel):
 
     metric_type: str = Field(min_length=1)
     metric_version: str = Field(min_length=1)
-    evaluation_variant: str | None = None
+    evaluation_variant: str = Field(default="default", min_length=1)
     executor: str = Field(min_length=1)
     status: str = Field(min_length=1)
     error: str | None = None
@@ -168,6 +168,8 @@ class FrozenCapture(BaseModel):
 
 
 def _frozen_values(metric: str, rows: Sequence[Result], primary: Result) -> list[FrozenValue]:
+    if primary.metric_units is None or primary.metric_value is None:
+        raise ValueError("frozen value needs a unit and a value")
     values = [
         FrozenValue(
             value_key="primary",

@@ -463,7 +463,7 @@ def test_all_benchmark_kinds_freeze_without_provider_replay(benchmark: Benchmark
 
 
 def test_capture_groups_components_and_freezes_input_lineage() -> None:
-    def row(metric: Metric, value: float | None, unit: str | None, **extra: float) -> Result:
+    def row(metric: Metric, value: float | None, unit: str | None) -> Result:
         return Result(
             run_id=1,
             provider="provider",
@@ -473,7 +473,6 @@ def test_capture_groups_components_and_freezes_input_lineage() -> None:
             metric_value=value,
             metric_units=unit,
             status=ResultStatus.SUCCESS,
-            **extra,
         )
 
     envelope = prepare_capture_envelope(
@@ -487,14 +486,13 @@ def test_capture_groups_components_and_freezes_input_lineage() -> None:
             row(Metric.TTFA, 120, "milliseconds"),
             row(Metric.TTFA_ROUNDTRIP, 75, "milliseconds"),
             row(Metric.TTFA_LEADING_SILENCE, 45, "milliseconds"),
-            row(
-                Metric.WER,
-                10,
-                "percent",
-                wer_substitutions=5,
-                wer_deletions=3,
-                wer_insertions=2,
-                wer_reference_words=100,
+            row(Metric.WER, 10, "percent").model_copy(
+                update={
+                    "wer_substitutions": 5,
+                    "wer_deletions": 3,
+                    "wer_insertions": 2,
+                    "wer_reference_words": 100,
+                }
             ),
             row(Metric.TTFT, None, None),
         ],

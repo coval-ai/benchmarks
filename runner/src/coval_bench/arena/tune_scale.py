@@ -38,6 +38,7 @@ from coval_bench.arena.rating import (
     _ELO_SCALE,
     BattleOutcome,
     ConvergenceError,
+    Outcome,
     compute_ratings,
 )
 from coval_bench.db.models import PairingRating
@@ -96,7 +97,7 @@ def _true_strengths(
     return {_model_id(m): theta for m, theta in zip(roster, grid, strict=True)}
 
 
-def _sample_outcome(p_a: float, p_b: float, rng: random.Random) -> str:
+def _sample_outcome(p_a: float, p_b: float, rng: random.Random) -> Outcome:
     r = rng.random()
     if r < p_a:
         return "A_WIN"
