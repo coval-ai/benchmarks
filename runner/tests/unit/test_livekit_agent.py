@@ -152,7 +152,7 @@ async def test_tools_keep_the_contract_schema_and_route_by_name() -> None:
     assert [info.name for info in infos] == [d["name"] for d in definitions]
     assert infos[1].raw_schema["parameters"] == definitions[1]["parameters"]
     assert infos[1].raw_schema["description"] == definitions[1]["description"]
-    await tools[1]({"date": "2026-10-01", "appointment_type": "cleaning"})  # type: ignore[operator]
+    await tools[1]({"date": "2026-10-01", "appointment_type": "cleaning"})  # type: ignore[operator]  # ty: ignore[not-callable]
     assert calls == [("check_availability", {"date": "2026-10-01", "appointment_type": "cleaning"})]
 
 
@@ -165,9 +165,9 @@ async def test_tools_resolve_the_correlation_at_call_time() -> None:
         return "{}"
 
     tools = build_tools(TOOL_DEFINITIONS[:1], poster, lambda: holder["value"])
-    await tools[0]({})  # type: ignore[operator]
+    await tools[0]({})  # type: ignore[operator]  # ty: ignore[not-callable]
     holder["value"] = CORRELATION
-    await tools[0]({})  # type: ignore[operator]
+    await tools[0]({})  # type: ignore[operator]  # ty: ignore[not-callable]
     assert seen == [Correlation(), CORRELATION]
 
 

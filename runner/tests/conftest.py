@@ -24,7 +24,7 @@ def _configure_uncached(*args: Any, **kwargs: Any) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    structlog.configure = _configure_uncached
+    structlog.configure = _configure_uncached  # ty: ignore[invalid-assignment]
 
     # Before collection, so module-level Settings never read a developer's .env either.
     Settings.model_config["env_file"] = None

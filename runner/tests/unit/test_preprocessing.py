@@ -176,9 +176,9 @@ def test_contracts_are_frozen_strict_and_forbid_extras() -> None:
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         WordTimestampV1.model_validate({**artifact.words[0].model_dump(), "word_index": 0})
     with pytest.raises(ValidationError):
-        WordTimestampV1(text="hello", start_ms=0.0, end_ms=1, confidence=0.5)  # type: ignore[arg-type]
+        WordTimestampV1(text="hello", start_ms=0.0, end_ms=1, confidence=0.5)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValidationError):
-        artifact.duration_ms = 2_000  # type: ignore[misc]
+        artifact.duration_ms = 2_000  # type: ignore[misc]  # ty: ignore[invalid-assignment]
 
 
 @pytest.mark.parametrize("field", ["schema_version", "warnings"])
@@ -246,7 +246,7 @@ def test_empty_spans_require_registered_empty_warning() -> None:
 
 def test_warning_codes_and_intervals_are_strict_paired_and_bounded() -> None:
     with pytest.raises(ValidationError):
-        TimestampWarningV1(code="UNKNOWN", message="Unknown")  # type: ignore[arg-type]
+        TimestampWarningV1(code="UNKNOWN", message="Unknown")  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     with pytest.raises(ValidationError, match="provided together"):
         TimestampWarningV1(
             code=TimestampWarningCode.PARTIAL_ALIGNMENT,
@@ -328,6 +328,6 @@ def test_integer_batching_respects_clip_limit_and_oversized_singleton() -> None:
 def test_integer_batching_rejects_nonpositive_or_noninteger_duration(duration: object) -> None:
     with pytest.raises(ValueError):
         batch_by_duration(
-            [_Clip("bad", duration)],  # type: ignore[arg-type]
+            [_Clip("bad", duration)],  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
             duration_ms_of=lambda clip: clip.duration_ms,
         )

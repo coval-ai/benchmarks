@@ -22,7 +22,7 @@ from coval_bench.api.results_cursor import (
 
 KEY = SecretStr("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
 OTHER_KEY = SecretStr("BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=")
-PAYLOAD = {
+PAYLOAD: dict[str, object] = {
     "v": 1,
     "fingerprint": "a" * 64,
     "since": None,

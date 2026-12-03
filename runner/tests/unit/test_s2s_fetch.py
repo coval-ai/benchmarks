@@ -2905,6 +2905,7 @@ async def test_required_s2s_and_llm_capture_marks_backlog_partial(
     writer.ensure_capture_run.assert_awaited_once()
     persist.assert_awaited_once()
     writer.finish_run_exact.assert_awaited_once()
+    assert writer.finish_run_exact.await_args is not None
     assert writer.finish_run_exact.await_args.kwargs["status"] is RunStatus.PARTIAL
     assert writer.finish_run_exact.await_args.kwargs["error"] == "normalized capture pending"
     assert upload_state.call_args_list[0].args[3] == "manifest"
@@ -3047,6 +3048,7 @@ async def test_required_import_adopts_concurrent_seal_without_failing_run(
 
     assert status is RunStatus.SUCCEEDED
     writer.finish_run_exact.assert_awaited_once()
+    assert writer.finish_run_exact.await_args is not None
     assert writer.finish_run_exact.await_args.kwargs["finished_at"] == winner_finished_at
     assert writer.finish_run_exact.await_args.kwargs["status"] is RunStatus.SUCCEEDED
 

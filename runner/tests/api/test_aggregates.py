@@ -421,7 +421,7 @@ async def test_projection_reads_current_metadata_eligibility_and_window(
     await _insert_metric(
         postgresql, run_id, dataset_id="stt-v2", metric_type="WER", values={"primary": 10.0}
     )
-    app = client._transport.app  # type: ignore[attr-defined]
+    app = client._transport.app  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
 
     async def read(window: str = "24h") -> dict[str, Any]:
         app.state.response_cache.clear()
@@ -1431,7 +1431,7 @@ async def test_exact_percentile_runtime_matrix_and_cache_identity(
     # The bucket label is floored to the one-hour interval; membership is
     # bounded before grouping, which the two-sample count proves here.
 
-    app = client._transport.app  # type: ignore[attr-defined]
+    app = client._transport.app  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     assert len(app.state.response_cache) >= 3
 
 
@@ -1461,7 +1461,7 @@ async def test_exact_percentile_ttfa_component_and_hidden_model_filter(
     assert component.status_code == 200
     assert component.json()["points"][0]["value"] == pytest.approx(12.0)
 
-    app = client._transport.app  # type: ignore[attr-defined]
+    app = client._transport.app  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     from coval_bench.api.internal import hidden_early_access
 
     app.dependency_overrides[hidden_early_access] = lambda: frozenset({("deepgram", "nova-3")})

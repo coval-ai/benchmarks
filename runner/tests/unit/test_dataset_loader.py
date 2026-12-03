@@ -920,7 +920,7 @@ def test_family_rng_pairs_same_tick_across_family() -> None:
     """Every family dataset on one tick draws the same sample indices."""
     tick = datetime(2026, 7, 15, 12, 30, tzinfo=UTC)
     draws = [
-        family_rng(dataset_id, tick).sample(range(284), 3)  # type: ignore[union-attr]
+        family_rng(dataset_id, tick).sample(range(284), 3)  # type: ignore[union-attr]  # ty: ignore[missing-union-attribute]
         for dataset_id in sorted(WILDASR_ENV_FAMILY)
     ]
     assert all(d == draws[0] for d in draws)

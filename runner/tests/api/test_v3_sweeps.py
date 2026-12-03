@@ -20,7 +20,7 @@ def _half_done_sweep(postgresql: Any) -> int:
     """An unfinished sweep with two results, one item queued and one out of tries."""
     conn: Any
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
-        model_id = conn.execute(
+        model_id = conn.execute(  # ty: ignore[not-subscriptable]
             "SELECT id FROM benchmarks_v2.models WHERE provider = 'seed' AND model = 'stt'"
         ).fetchone()[0]
         conn.execute(
@@ -32,13 +32,13 @@ def _half_done_sweep(postgresql: Any) -> int:
             "INSERT INTO benchmarks_v2.benchmark_datasets (dataset_id, benchmark, condition)"
             " VALUES ('stt-wildasr-clean', 'stt-wildasr', 'clean')"
         )
-        sweep_id = conn.execute(
+        sweep_id = conn.execute(  # ty: ignore[not-subscriptable]
             "INSERT INTO benchmarks_v2.sweeps"
             " (model_id, model_version, dataset_id, dataset_version)"
             " VALUES (%s, 1, 'stt-wildasr-clean', '1.1.0') RETURNING id",
             (model_id,),
         ).fetchone()[0]
-        result_id = conn.execute(
+        result_id = conn.execute(  # ty: ignore[not-subscriptable]
             "INSERT INTO benchmarks_v2.sweep_results"
             " (sweep_id, sample_id, transcript, timings, audio_uri)"
             " VALUES (%s, 'a', 'hello there', '{\"ttfs_seconds\": 0.12}', 'gs://bucket/a.wav')"
@@ -173,13 +173,13 @@ def _s2s_sweep(postgresql: Any) -> int:
     )
     conn: Any
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
-        sweep_id = conn.execute(
+        sweep_id = conn.execute(  # ty: ignore[not-subscriptable]
             "INSERT INTO benchmarks_v2.sweeps"
             " (model_id, model_version, dataset_id, dataset_version)"
             " SELECT id, 1, 'id_roulette', 'abc' FROM benchmarks_v2.models"
             " WHERE provider = 'acme' AND model = 'live-1' RETURNING id"
         ).fetchone()[0]
-        result_id = conn.execute(
+        result_id = conn.execute(  # ty: ignore[not-subscriptable]
             "INSERT INTO benchmarks_v2.s2s_results"
             " (sweep_id, test_case, persona, repeat, simulation_id)"
             " VALUES (%s, 'card-1', 'quiet room', 1, 'sim-done') RETURNING id",

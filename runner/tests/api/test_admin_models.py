@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, LiteralString
 
 import psycopg
 import pytest
@@ -60,7 +60,7 @@ def _admin_headers() -> dict[str, str]:
     return bearer(sub="user_admin", org_id=COVAL_ORG, email="admin@coval.dev")
 
 
-async def _exec(postgresql: Any, sql: str, params: tuple[Any, ...]) -> Any:
+async def _exec(postgresql: Any, sql: LiteralString, params: tuple[Any, ...]) -> Any:
     aconn = await psycopg.AsyncConnection.connect(_make_db_url(postgresql), autocommit=True)
     try:
         cur = await aconn.execute(sql, params)

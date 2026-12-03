@@ -82,7 +82,7 @@ def test_identity_and_retention_are_enforced(
     metric_pg.autocommit = True
     before = metric_pg.execute("SELECT id, code FROM benchmarks_v2.metrics ORDER BY id").fetchall()
     with pytest.raises(psycopg.errors.CheckViolation), metric_pg.transaction():
-        metric_pg.execute(statement)
+        metric_pg.execute(statement)  # ty: ignore[no-matching-overload]
     assert (
         metric_pg.execute("SELECT id, code FROM benchmarks_v2.metrics ORDER BY id").fetchall()
         == before

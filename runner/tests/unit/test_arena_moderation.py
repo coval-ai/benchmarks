@@ -52,7 +52,7 @@ def _install_stub(monkeypatch: pytest.MonkeyPatch, create: Any) -> None:
         class moderations:  # noqa: N801
             pass
 
-    _Stub.moderations.create = staticmethod(create)  # type: ignore[attr-defined]
+    _Stub.moderations.create = staticmethod(create)  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     monkeypatch.setattr(moderation, "_get_client", lambda _settings: _Stub())
 
 

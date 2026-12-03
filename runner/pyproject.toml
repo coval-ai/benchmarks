@@ -169,6 +169,9 @@ ignore_missing_imports = true
 module = ["opentelemetry.exporter.cloud_monitoring.*", "opentelemetry.resourcedetector.gcp_resource_detector.*"]
 ignore_missing_imports = true
 
+[tool.ty.analysis]
+replace-imports-with-any = ["google.cloud.**"]
+
 [tool.coverage.run]
 source = ["src/coval_bench"]
 omit = ["src/coval_bench/__main__.py"]

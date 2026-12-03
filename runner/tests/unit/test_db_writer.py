@@ -320,7 +320,7 @@ def test_coval_metric_ingestion_reads_storage(
                 )
                 evaluation = await writer.insert_metric_evaluation(
                     MetricEvaluation(
-                        observation_id=observation.id,
+                        observation_id=observation.id,  # ty: ignore[invalid-argument-type]
                         metric_type=metric_type,
                         metric_version="v1",
                         executor=MetricExecutor.INLINE,
