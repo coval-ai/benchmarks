@@ -54,18 +54,18 @@ from coval_bench.metrics import compute_ttfs, compute_wer
 from coval_bench.metrics.wer import NORM_VERSION
 from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.registries import Benchmark, Metric
-from coval_bench.runner.orchestrator import (
+from coval_bench.runner.model_selection import _select_models
+from coval_bench.runner.provider_call import (
     _STT_TIMEOUT_S,
     _TTS_TIMEOUT_S,
     _get_stt_providers,
     _get_tts_providers,
     _read_pcm16,
-    _select_models,
     _stt_silent_failure,
-    _transcribe_with_whisper,
     _trim_to_speech_end,
     _truncate,
 )
+from coval_bench.runner.retry import with_retry
 
 if TYPE_CHECKING:
     from coval_bench.config import Settings
@@ -190,6 +190,33 @@ async def _run_stt(
         ),
         error=result.error or _stt_silent_failure(result),
     )
+
+
+async def _transcribe_with_whisper(audio_path: Path, settings: Settings) -> str:
+    """Transcribe *audio_path* with OpenAI ``whisper-1`` and return the text.
+
+    Used by the TTS path to compute WER against the synthesized audio.
+    Retries once on OpenAI's transient gateway 404s (the SDK retries 429/5xx
+    itself but not 404); otherwise raises on API error — caller handles and
+    records as a failed Result.
+    """
+    import openai
+
+    api_key = settings.openai_api_key
+    if api_key is None:
+        raise RuntimeError("openai_api_key is required for TTS-WER computation")
+
+    client = openai.AsyncOpenAI(api_key=api_key.get_secret_value())
+
+    async def attempt() -> str:
+        with audio_path.open("rb") as fh:
+            response = await client.audio.transcriptions.create(
+                model="whisper-1",
+                file=fh,
+            )
+        return str(response.text)
+
+    return await with_retry(attempt, max_attempts=2, retry_on=(openai.NotFoundError,))
 
 
 def _uploader(settings: Settings) -> Callable[[str, Path], str]:

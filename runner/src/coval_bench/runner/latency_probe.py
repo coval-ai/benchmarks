@@ -32,22 +32,21 @@ from coval_bench.db.registry_store import fetch_models_with_ids
 from coval_bench.metrics import compute_ttfs
 from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.registries import METRIC_EXCLUSIONS, Benchmark, Metric
-from coval_bench.runner.orchestrator import (
+from coval_bench.runner.model_selection import _select_models
+from coval_bench.runner.provider_call import (
     _STT_TIMEOUT_S,
     _TTS_TIMEOUT_S,
-    _current_tick,
     _get_stt_providers,
     _get_tts_providers,
     _read_pcm16,
-    _select_models,
     _stt_silent_failure,
     _trim_to_speech_end,
     _truncate,
-    _ttfa_transport_gate,
 )
 
 if TYPE_CHECKING:
     from coval_bench.config import Settings
+    from coval_bench.providers.base import TTSResult
     from coval_bench.registries import RegisteredModel
 
 logger = structlog.get_logger("coval_bench.latency_probe")
@@ -56,6 +55,26 @@ STT_PROBE_DATASET = "stt-probe-v1"
 TTS_PROBE_TEXT = "That's one small step for man, one giant leap for mankind."
 
 Origin = Literal["provider", "runner"]
+
+
+def _current_tick(settings: Settings) -> datetime:
+    period = settings.schedule_period_seconds
+    epoch = int(datetime.now(tz=UTC).timestamp())
+    return datetime.fromtimestamp(epoch - epoch % period, tz=UTC)
+
+
+def _ttfa_transport_gate(tts_result: TTSResult) -> str | None:
+    """Why a TTFA is not comparable to the warm HTTP/2 cohort, or None when it is."""
+    if tts_result.http_version is not None and tts_result.http_version != "HTTP/2":
+        return _truncate(
+            f"TTFA measured over {tts_result.http_version}; not comparable "
+            "(no HTTP/2 multiplexing, TTFA reabsorbs TCP+TLS)"
+        )
+    if tts_result.connection_reused is False:
+        return _truncate(
+            "TTFA measured over a cold connection; not comparable (TTFA reabsorbs TCP+TLS)"
+        )
+    return None
 
 
 async def _warmup(models: list[RegisteredModel], settings: Settings) -> None:
