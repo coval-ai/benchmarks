@@ -6,10 +6,11 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from google.api_core.exceptions import NotFound
+from google.cloud import storage
 
 from coval_bench.s2s.samples import audio_object_key, load_sample, load_sample_ids
 
@@ -44,7 +45,7 @@ def _manifest(*recordings: dict[str, Any]) -> dict[str, Any]:
 
 
 def test_load_sample_ids_newest_first() -> None:
-    client = _FakeClient({"s2s-samples/index.json": ["2026-07-28T00:00:00Z", _SAMPLE]})
+    client = _client({"s2s-samples/index.json": ["2026-07-28T00:00:00Z", _SAMPLE]})
     assert load_sample_ids(_BUCKET, None, storage_client=client) == [
         _SAMPLE,
         "2026-07-28T00:00:00Z",
@@ -52,11 +53,11 @@ def test_load_sample_ids_newest_first() -> None:
 
 
 def test_load_sample_ids_missing_index_is_empty() -> None:
-    assert load_sample_ids(_BUCKET, None, storage_client=_FakeClient({})) == []
+    assert load_sample_ids(_BUCKET, None, storage_client=_client({})) == []
 
 
 def test_load_sample_ids_drops_non_strings() -> None:
-    client = _FakeClient({"s2s-samples/index.json": [_SAMPLE, 7, None]})
+    client = _client({"s2s-samples/index.json": [_SAMPLE, 7, None]})
     assert load_sample_ids(_BUCKET, None, storage_client=client) == [_SAMPLE]
 
 
@@ -64,7 +65,7 @@ def test_load_sample_ids_drops_non_strings() -> None:
 
 
 def test_load_sample_strips_hidden_recordings() -> None:
-    client = _FakeClient(
+    client = _client(
         {
             _MANIFEST_KEY: _manifest(
                 _recording("openai", "gpt-realtime"), _recording("xai", "grok-voice-think-fast-1.0")
@@ -81,7 +82,7 @@ def test_load_sample_strips_hidden_recordings() -> None:
 
 
 def test_load_sample_hidden_recording_takes_its_transcript_with_it() -> None:
-    client = _FakeClient({_MANIFEST_KEY: _manifest(_recording("xai", "grok-voice-think-fast-1.0"))})
+    client = _client({_MANIFEST_KEY: _manifest(_recording("xai", "grok-voice-think-fast-1.0"))})
 
     sample = load_sample(_BUCKET, None, _SAMPLE, hidden=_HIDDEN, storage_client=client)
 
@@ -91,7 +92,7 @@ def test_load_sample_hidden_recording_takes_its_transcript_with_it() -> None:
 
 
 def test_load_sample_keeps_everything_for_an_unrestricted_caller() -> None:
-    client = _FakeClient(
+    client = _client(
         {
             _MANIFEST_KEY: _manifest(
                 _recording("openai", "gpt-realtime"), _recording("xai", "grok-voice-think-fast-1.0")
@@ -121,7 +122,7 @@ def test_load_sample_tolerates_v1_manifests() -> None:
             }
         ],
     }
-    client = _FakeClient({_MANIFEST_KEY: v1})
+    client = _client({_MANIFEST_KEY: v1})
 
     sample = load_sample(_BUCKET, None, _SAMPLE, hidden=_HIDDEN, storage_client=client)
 
@@ -133,7 +134,7 @@ def test_load_sample_tolerates_v1_manifests() -> None:
 def test_load_sample_drops_recordings_without_an_object() -> None:
     broken = _manifest(_recording("openai", "gpt-realtime"))
     del broken["recordings"][0]["object"]
-    client = _FakeClient({_MANIFEST_KEY: broken})
+    client = _client({_MANIFEST_KEY: broken})
 
     sample = load_sample(_BUCKET, None, _SAMPLE, hidden=frozenset(), storage_client=client)
 
@@ -144,7 +145,7 @@ def test_load_sample_drops_recordings_without_an_object() -> None:
 def test_load_sample_drops_an_object_from_another_sample() -> None:
     strayed = _manifest(_recording("openai", "gpt-realtime"))
     strayed["recordings"][0]["object"] = "s2s-samples/2026-01-01T00:00:00Z/openai.wav"
-    client = _FakeClient({_MANIFEST_KEY: strayed})
+    client = _client({_MANIFEST_KEY: strayed})
 
     sample = load_sample(_BUCKET, None, _SAMPLE, hidden=frozenset(), storage_client=client)
 
@@ -155,7 +156,7 @@ def test_load_sample_drops_an_object_from_another_sample() -> None:
 def test_load_sample_drops_an_object_that_is_not_audio() -> None:
     strayed = _manifest(_recording("openai", "gpt-realtime"))
     strayed["recordings"][0]["object"] = _MANIFEST_KEY
-    client = _FakeClient({_MANIFEST_KEY: strayed})
+    client = _client({_MANIFEST_KEY: strayed})
 
     sample = load_sample(_BUCKET, None, _SAMPLE, hidden=frozenset(), storage_client=client)
 
@@ -166,7 +167,7 @@ def test_load_sample_drops_an_object_that_is_not_audio() -> None:
 def test_load_sample_drops_a_traversing_object() -> None:
     strayed = _manifest(_recording("openai", "gpt-realtime"))
     strayed["recordings"][0]["object"] = f"s2s-samples/{_SAMPLE}/../../secrets/leak.wav"
-    client = _FakeClient({_MANIFEST_KEY: strayed})
+    client = _client({_MANIFEST_KEY: strayed})
 
     sample = load_sample(_BUCKET, None, _SAMPLE, hidden=frozenset(), storage_client=client)
 
@@ -176,8 +177,7 @@ def test_load_sample_drops_a_traversing_object() -> None:
 
 def test_load_sample_missing_manifest_is_none() -> None:
     assert (
-        load_sample(_BUCKET, None, _SAMPLE, hidden=frozenset(), storage_client=_FakeClient({}))
-        is None
+        load_sample(_BUCKET, None, _SAMPLE, hidden=frozenset(), storage_client=_client({})) is None
     )
 
 
@@ -185,7 +185,7 @@ def test_load_sample_missing_manifest_is_none() -> None:
 
 
 def test_audio_object_key_returns_the_stored_path() -> None:
-    client = _FakeClient({_MANIFEST_KEY: _manifest(_recording("openai", "gpt-realtime"))})
+    client = _client({_MANIFEST_KEY: _manifest(_recording("openai", "gpt-realtime"))})
 
     key = audio_object_key(
         _BUCKET, None, _SAMPLE, "openai", "gpt-realtime", hidden=frozenset(), storage_client=client
@@ -195,7 +195,7 @@ def test_audio_object_key_returns_the_stored_path() -> None:
 
 
 def test_audio_object_key_refuses_a_hidden_model() -> None:
-    client = _FakeClient({_MANIFEST_KEY: _manifest(_recording("xai", "grok-voice-think-fast-1.0"))})
+    client = _client({_MANIFEST_KEY: _manifest(_recording("xai", "grok-voice-think-fast-1.0"))})
 
     key = audio_object_key(
         _BUCKET,
@@ -213,7 +213,7 @@ def test_audio_object_key_refuses_a_hidden_model() -> None:
 def test_audio_object_key_refuses_an_object_outside_the_sample() -> None:
     strayed = _manifest(_recording("openai", "gpt-realtime"))
     strayed["recordings"][0]["object"] = "s2s-samples/2026-01-01T00:00:00Z/openai.wav"
-    client = _FakeClient({_MANIFEST_KEY: strayed})
+    client = _client({_MANIFEST_KEY: strayed})
 
     key = audio_object_key(
         _BUCKET,
@@ -229,7 +229,7 @@ def test_audio_object_key_refuses_an_object_outside_the_sample() -> None:
 
 
 def test_audio_object_key_unknown_model_is_none() -> None:
-    client = _FakeClient({_MANIFEST_KEY: _manifest(_recording("openai", "gpt-realtime"))})
+    client = _client({_MANIFEST_KEY: _manifest(_recording("openai", "gpt-realtime"))})
 
     key = audio_object_key(
         _BUCKET, None, _SAMPLE, "openai", "no-such-model", hidden=frozenset(), storage_client=client
@@ -246,7 +246,7 @@ def test_audio_object_key_missing_manifest_is_none() -> None:
         "openai",
         "gpt-realtime",
         hidden=frozenset(),
-        storage_client=_FakeClient({}),
+        storage_client=_client({}),
     )
 
     assert key is None
@@ -281,6 +281,10 @@ class _FakeClient:
     def bucket(self, name: str) -> _FakeBucket:
         self.bucket_name = name
         return _FakeBucket(self._objects)
+
+
+def _client(objects: dict[str, object]) -> storage.Client:
+    return cast(storage.Client, _FakeClient(objects))
 
 
 @pytest.fixture(autouse=True)

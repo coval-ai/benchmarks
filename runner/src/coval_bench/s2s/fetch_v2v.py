@@ -123,7 +123,7 @@ async def _plan_run(
     test_set_id: str | None,
     noisy_persona_id: str | None,
     persona_conditions: Mapping[str, Condition] | None,
-    artifact_client: storage.Client | None,
+    artifact_client: storage.Client,
     artifact_bucket: str,
     workspace_id: str | None,
 ) -> _RunPlan | None:
@@ -154,8 +154,6 @@ async def _plan_run(
             metric=condition.required.value,
         )
         return None
-    if artifact_client is None:
-        raise RuntimeError("required capture storage is unavailable")
     identity_value = import_identity(
         spec=spec,
         coval_run=coval_run,
@@ -228,7 +226,7 @@ async def _fetch_one_provider(
     window_seconds: int | None = None,
     page_size: int = WINDOW_PAGE_SIZE,
     matched_run_ids: set[str] | None = None,
-    artifact_client: storage.Client | None = None,
+    artifact_client: storage.Client,
     artifact_bucket: str = "",
     workspace_id: str | None = None,
     unmapped_personas: dict[str, int] | None = None,

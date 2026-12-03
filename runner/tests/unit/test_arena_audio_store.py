@@ -8,9 +8,10 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from google.cloud import storage
 
 from coval_bench.arena.audio_store import clip_url, store_clip
 from coval_bench.config import Settings
@@ -39,7 +40,7 @@ def test_store_clip_gcs_uploads_and_returns_key(tmp_path: Path) -> None:
     src = _wav(tmp_path)
     settings = Settings(arena_gcs_bucket="coval-benchmarks-arena")
 
-    key = store_clip(settings, src, storage_client=client)
+    key = store_clip(settings, src, storage_client=cast(storage.Client, client))
 
     assert key.startswith("clips/") and key.endswith(".wav")
     assert client.bucket_name == "coval-benchmarks-arena"
@@ -75,7 +76,7 @@ def test_clip_url_gcs_signs_fresh(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _FakeClient(blob)
     settings = Settings(arena_gcs_bucket="coval-benchmarks-arena")
 
-    url = clip_url(settings, "clips/abc.wav", storage_client=client)
+    url = clip_url(settings, "clips/abc.wav", storage_client=cast(storage.Client, client))
 
     assert url == "https://signed.example/GET"
     assert client.bucket_name == "coval-benchmarks-arena"
@@ -91,7 +92,9 @@ def test_clip_url_gcs_rejects_non_service_account_creds(monkeypatch: pytest.Monk
     settings = Settings(arena_gcs_bucket="coval-benchmarks-arena")
 
     with pytest.raises(RuntimeError, match="service-account credentials"):
-        clip_url(settings, "clips/abc.wav", storage_client=_FakeClient(_FakeBlob()))
+        clip_url(
+            settings, "clips/abc.wav", storage_client=cast(storage.Client, _FakeClient(_FakeBlob()))
+        )
 
 
 # --- fakes ------------------------------------------------------------------
