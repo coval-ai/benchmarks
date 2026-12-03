@@ -20,7 +20,7 @@ import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
-from typing import cast
+from typing import NoReturn, cast
 
 import click
 import structlog
@@ -84,7 +84,7 @@ _HookTriple = tuple[
 ]
 
 
-def _scaffold_and_exit(hf_path: str, ds_id: str, reason: str) -> None:
+def _scaffold_and_exit(hf_path: str, ds_id: str, reason: str) -> NoReturn:
     """Write a starter adapter and abort with instructions (unresolvable dataset)."""
     _ADAPTERS_DIR.mkdir(parents=True, exist_ok=True)
     dest = _ADAPTERS_DIR / f"{ds_id}.py"
@@ -119,7 +119,7 @@ def _resolve_hooks(
                 hf_path, ds_id, f"{rest_exc} (pass --config to read parquet directly)"
             )
         try:
-            return hf_source.make_parquet_source(hf_path, config, audio_col, text_col)  # type: ignore[arg-type]
+            return hf_source.make_parquet_source(hf_path, config, audio_col, text_col)
         except (hf_source.HFUnsupported, hf_source.HFAmbiguous) as pq_exc:
             _scaffold_and_exit(hf_path, ds_id, f"REST: {rest_exc}; parquet: {pq_exc}")
     except hf_source.HFAmbiguous as exc:

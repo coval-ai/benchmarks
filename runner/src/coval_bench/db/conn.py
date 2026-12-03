@@ -51,7 +51,7 @@ async def get_pool(
     """
     global _pool
     if _pool is None:
-        _pool = AsyncConnectionPool(
+        _pool = AsyncConnectionPool(  # ty: ignore[invalid-assignment]
             conninfo=str(settings.database_url),
             min_size=1,
             max_size=4,
@@ -62,7 +62,7 @@ async def get_pool(
                 "row_factory": psycopg.rows.dict_row,
             },
         )
-    return _pool
+    return _pool  # ty: ignore[invalid-explicit-return]
 
 
 @asynccontextmanager

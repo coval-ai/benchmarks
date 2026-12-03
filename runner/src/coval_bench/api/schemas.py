@@ -551,7 +551,7 @@ class AdminModelCreate(ModelCreate):
     partner, and is only read when ``visibility`` is left out.
     """
 
-    visibility: Visibility | None = None  # type: ignore[assignment]
+    visibility: Visibility | None = None  # type: ignore[assignment]  # ty: ignore[incompatible-attribute-override]
     published: bool = False
 
 

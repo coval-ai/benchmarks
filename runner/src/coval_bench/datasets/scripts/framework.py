@@ -180,8 +180,8 @@ def balanced_sample(
 
 def _loudness_gain(data: object) -> float:
     """Gain to reach the RMS target, peak-capped; silent clips pass through unchanged."""
-    rms = float((data**2).mean()) ** 0.5  # type: ignore[operator]
-    peak = float(abs(data).max())  # type: ignore[arg-type]
+    rms = float((data**2).mean()) ** 0.5  # type: ignore[operator]  # ty: ignore[unsupported-operator]
+    peak = float(abs(data).max())  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     if rms <= 0.0 or peak <= 0.0:
         return 1.0
     target_rms = float(10 ** (_NORM_TARGET_RMS_DBFS / 20.0))
