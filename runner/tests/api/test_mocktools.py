@@ -76,13 +76,15 @@ async def mock_app(app: FastAPI) -> FastAPI:
 
 async def _rows(postgresql: Any) -> list[dict[str, Any]]:
     conn = await psycopg.AsyncConnection.connect(
-        _make_db_url(postgresql), autocommit=True, row_factory=psycopg.rows.dict_row
+        _make_db_url(postgresql),
+        autocommit=True,
+        row_factory=psycopg.rows.dict_row,  # ty: ignore[invalid-argument-type]
     )
     try:
         cur = await conn.execute(
             "SELECT * FROM benchmarks_v2.mock_tool_calls ORDER BY created_at, id"
         )
-        return list(await cur.fetchall())
+        return list(await cur.fetchall())  # ty: ignore[invalid-explicit-return]
     finally:
         await conn.close()
 

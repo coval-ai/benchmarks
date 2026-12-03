@@ -83,13 +83,15 @@ async def bind_phonely(app: FastAPI) -> AsyncIterator[Callable[[Handler], None]]
 
 async def _turn_rows(postgresql: Any) -> list[dict[str, Any]]:
     connection = await psycopg.AsyncConnection.connect(
-        _make_db_url(postgresql), autocommit=True, row_factory=psycopg.rows.dict_row
+        _make_db_url(postgresql),
+        autocommit=True,
+        row_factory=psycopg.rows.dict_row,  # ty: ignore[invalid-argument-type]
     )
     try:
         cursor = await connection.execute(
             "SELECT * FROM benchmarks_v2.llm_turns ORDER BY created_at, id"
         )
-        return list(await cursor.fetchall())
+        return list(await cursor.fetchall())  # ty: ignore[invalid-explicit-return]
     finally:
         await connection.close()
 

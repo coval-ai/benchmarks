@@ -164,6 +164,9 @@ ignore_missing_imports = true
 module = "posthog.*"
 ignore_missing_imports = true
 
+[tool.ty.analysis]
+replace-imports-with-any = ["google.cloud.**"]
+
 [tool.coverage.run]
 source = ["src/coval_bench"]
 omit = ["src/coval_bench/__main__.py"]

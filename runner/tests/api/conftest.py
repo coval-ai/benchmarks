@@ -271,7 +271,7 @@ def _load_schema(**connect_kwargs: Any) -> None:
         end = lifecycle_sql.index(
             "CREATE FUNCTION benchmarks_v2.guard_immutable_preprocessing_artifact()", start
         )
-        conn.execute(lifecycle_sql[start:end])
+        conn.execute(lifecycle_sql[start:end])  # ty: ignore[no-matching-overload]
         metric_ids_migration = import_module(
             "coval_bench.db.migrations.versions.20260915_0036_normalized_metric_ids"
         )
@@ -757,7 +757,8 @@ async def _insert_run(postgresql: Any, **kwargs: Any) -> int:
 async def _publish(postgresql: Any) -> None:
     """Build the rollups and publish the window views the dashboard reads."""
     async with await psycopg.AsyncConnection.connect(
-        _make_db_url(postgresql), row_factory=psycopg.rows.dict_row
+        _make_db_url(postgresql),
+        row_factory=psycopg.rows.dict_row,  # ty: ignore[invalid-argument-type]
     ) as conn:
         rows = await (
             await conn.execute(
@@ -766,7 +767,7 @@ async def _publish(postgresql: Any) -> None:
             )
         ).fetchall()
         async with conn.transaction():
-            await rebuild_slots(conn, [row["scheduled_at"] for row in rows])
+            await rebuild_slots(conn, [row["scheduled_at"] for row in rows])  # ty: ignore[invalid-argument-type]
     pool: AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]] = AsyncConnectionPool(
         conninfo=_make_db_url(postgresql),
         min_size=1,

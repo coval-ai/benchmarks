@@ -141,7 +141,7 @@ def test_clean_filters_duration_band_and_word_floor() -> None:
 
 def test_public_meta_drops_internal_and_reserved_keys() -> None:
     """Reserved manifest keys and _-prefixed internals never reach a manifest item."""
-    meta = {
+    meta: dict[str, object] = {
         "gender": "F",
         "sha256": "attacker",  # reserved — must be dropped
         "duration_sec": 999,  # reserved — must be dropped

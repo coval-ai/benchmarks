@@ -264,4 +264,4 @@ def test_refresh_result_is_immutable_and_typed() -> None:
     assert result.status == "published"
     assert result.generation == 4
     with pytest.raises(AttributeError):
-        result.generation = 5  # type: ignore[misc]
+        result.generation = 5  # type: ignore[misc]  # ty: ignore[invalid-assignment]
