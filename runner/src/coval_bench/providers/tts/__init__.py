@@ -52,13 +52,13 @@ try:
 
     HUME_AVAILABLE = True
 except ImportError:
-    HumeTTSProvider = None  # type: ignore[assignment,misc]
+    HumeTTSProvider = None
     HUME_AVAILABLE = False
 
 try:
     from coval_bench.providers.tts.google import GOOGLE_TTS_AVAILABLE, GoogleTTSProvider
 except ImportError:
-    GoogleTTSProvider = None  # type: ignore[assignment,misc]
+    GoogleTTSProvider = None
     GOOGLE_TTS_AVAILABLE = False
 
 TTS_PROVIDERS: dict[str, type[TTSProvider]] = {

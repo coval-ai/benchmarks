@@ -108,7 +108,7 @@ See [`runner/README.md`](runner/README.md) for the CLI, the API, and the other r
 
 ## Contributing
 
-Contributions are welcome. Please open an issue before making a big change. All code must pass `ruff`, `mypy --strict`, and `pytest`. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Contributions are welcome. Please open an issue before making a big change. All code must pass `ruff`, `ty`, and `pytest`. See [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## Caveats and license
 

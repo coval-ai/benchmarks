@@ -423,21 +423,19 @@ class RegistryStore:
         unknown = set(changes) - EDITABLE_FIELDS
         if unknown:
             raise ValueError(f"uneditable fields: {sorted(unknown)}")
-        try:
-            async with self._pool.connection() as conn, conn.transaction():
-                row = await (
-                    await conn.execute(
-                        f"{_SELECT_MODELS} WHERE m.id = %s FOR UPDATE OF m", (model_id,)
-                    )
-                ).fetchone()
-                if row is None:
-                    return None
-                before = _record(row)
-                if before.updated_at != expected_updated_at:
-                    raise StaleEdit(before)
-                merged = ModelRecord.model_validate({**before.model_dump(), **dict(changes)})
-                if merged == before:
-                    return before, before
+        async with self._pool.connection() as conn, conn.transaction():
+            row = await (
+                await conn.execute(f"{_SELECT_MODELS} WHERE m.id = %s FOR UPDATE OF m", (model_id,))
+            ).fetchone()
+            if row is None:
+                return None
+            before = _record(row)
+            if before.updated_at != expected_updated_at:
+                raise StaleEdit(before)
+            merged = ModelRecord.model_validate({**before.model_dump(), **dict(changes)})
+            if merged == before:
+                return before, before
+            try:
                 updated = await (
                     await conn.execute(
                         _UPDATE_MODEL,
@@ -467,39 +465,39 @@ class RegistryStore:
                         ),
                     )
                 ).fetchone()
-                if updated is None:  # pragma: no cover — unreachable, the row is locked
-                    raise RuntimeError("UPDATE benchmarks_v2.models returned no row")
-                if merged.tags != before.tags:
-                    await conn.execute(
-                        "DELETE FROM benchmarks_v2.model_tags WHERE model_id = %s", (model_id,)
-                    )
-                    await self._write_tags(conn, model_id, merged.tags)
-                after = merged.model_copy(
-                    update={
-                        "updated_by_user_id": user_id,
-                        "updated_by_org_id": org_id,
-                        "updated_by_email": email,
-                        "updated_at": updated["updated_at"],
-                    }
-                )
+            except psycopg.errors.UniqueViolation as exc:
+                raise DuplicateKey(
+                    f"a model named ({before.modality}, {merged.provider}, {merged.model}) exists"
+                ) from exc
+            if updated is None:  # pragma: no cover — unreachable, the row is locked
+                raise RuntimeError("UPDATE benchmarks_v2.models returned no row")
+            if merged.tags != before.tags:
                 await conn.execute(
-                    _INSERT_HISTORY,
-                    (
-                        model_id,
-                        after.modality,
-                        after.provider,
-                        after.model,
-                        _snapshot(before),
-                        _snapshot(after),
-                        user_id,
-                        org_id,
-                        email,
-                    ),
+                    "DELETE FROM benchmarks_v2.model_tags WHERE model_id = %s", (model_id,)
                 )
-        except psycopg.errors.UniqueViolation as exc:
-            raise DuplicateKey(
-                f"a model named ({before.modality}, {merged.provider}, {merged.model}) exists"
-            ) from exc
+                await self._write_tags(conn, model_id, merged.tags)
+            after = merged.model_copy(
+                update={
+                    "updated_by_user_id": user_id,
+                    "updated_by_org_id": org_id,
+                    "updated_by_email": email,
+                    "updated_at": updated["updated_at"],
+                }
+            )
+            await conn.execute(
+                _INSERT_HISTORY,
+                (
+                    model_id,
+                    after.modality,
+                    after.provider,
+                    after.model,
+                    _snapshot(before),
+                    _snapshot(after),
+                    user_id,
+                    org_id,
+                    email,
+                ),
+            )
         return before, after
 
     async def history(self, model_id: int, limit: int = 5) -> list[ModelChange]:

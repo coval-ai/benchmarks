@@ -82,7 +82,7 @@ def _build_reader(exporter_name: str) -> MetricReader:
         return PeriodicExportingMetricReader(
             OTLPMetricExporter(
                 endpoint=GCP_METRICS_ENDPOINT,
-                session=AuthorizedSession(credentials),  # type: ignore[no-untyped-call]
+                session=AuthorizedSession(credentials),
                 max_export_batch_size=GCP_MAX_POINTS_PER_REQUEST,
             )
         )

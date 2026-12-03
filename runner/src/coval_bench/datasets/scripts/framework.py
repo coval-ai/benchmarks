@@ -25,6 +25,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import numpy as np
+import numpy.typing as npt
 import soundfile as sf
 import structlog
 
@@ -178,10 +180,10 @@ def balanced_sample(
     return selected
 
 
-def _loudness_gain(data: object) -> float:
+def _loudness_gain(data: npt.NDArray[np.float32]) -> float:
     """Gain to reach the RMS target, peak-capped; silent clips pass through unchanged."""
-    rms = float((data**2).mean()) ** 0.5  # type: ignore[operator]  # ty: ignore[unsupported-operator]
-    peak = float(abs(data).max())  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+    rms = float((data**2).mean()) ** 0.5
+    peak = float(abs(data).max())
     if rms <= 0.0 or peak <= 0.0:
         return 1.0
     target_rms = float(10 ** (_NORM_TARGET_RMS_DBFS / 20.0))

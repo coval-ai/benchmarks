@@ -45,7 +45,7 @@ def _seeded(seed_id: str, response: dict[str, Any], mode: str = "exact") -> Outc
     return Outcome(
         response=response,
         http_status=200,
-        resolution=Resolution(seed=seed, mode=mode, score=100.0, shared_keys=("phone",)),  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+        resolution=Resolution(seed=seed, mode=mode, score=100.0, shared_keys=("phone",)),  # ty: ignore[invalid-argument-type]
     )
 
 

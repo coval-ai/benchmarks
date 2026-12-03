@@ -21,7 +21,7 @@ def start_s2s_sync(job: str) -> bool:
         import google.auth.transport.requests
 
         credentials, _ = google.auth.default(scopes=[RUN_SCOPE])
-        credentials.refresh(google.auth.transport.requests.Request())  # type: ignore[no-untyped-call]
+        credentials.refresh(google.auth.transport.requests.Request())
         response = httpx.post(
             f"https://run.googleapis.com/v2/{job}:run",
             headers={"Authorization": f"Bearer {credentials.token}"},

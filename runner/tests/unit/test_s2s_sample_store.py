@@ -261,7 +261,7 @@ class _FakeBlob:
 
     def download_as_bytes(self) -> bytes:
         if self._payload is None:
-            raise NotFound("no such object")  # type: ignore[no-untyped-call]
+            raise NotFound("no such object")
         return json.dumps(self._payload).encode()
 
 

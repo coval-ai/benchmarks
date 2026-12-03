@@ -146,7 +146,7 @@ class _FakeBucket:
             if key in self.fail_reads:
                 raise RuntimeError("transient read failure")
             if key not in self.objects:
-                raise NotFound(key)  # type: ignore[no-untyped-call]
+                raise NotFound(key)
             return self.objects[key]
 
         blob.download_as_bytes = _download

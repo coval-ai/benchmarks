@@ -100,13 +100,13 @@ async def _transcribe_with_whisper(audio_path: Path, settings: Settings) -> str:
 def _get_stt_providers() -> dict[str, Any]:
     """Resolve the STT provider registry at call time (lazy import)."""
     mod = importlib.import_module("coval_bench.providers.stt")
-    return mod.STT_PROVIDERS  # type: ignore[no-any-return]
+    return mod.STT_PROVIDERS
 
 
 def _get_tts_providers() -> dict[str, Any]:
     """Resolve the TTS provider registry at call time (lazy import)."""
     mod = importlib.import_module("coval_bench.providers.tts")
-    return mod.TTS_PROVIDERS  # type: ignore[no-any-return]
+    return mod.TTS_PROVIDERS
 
 
 # ---------------------------------------------------------------------------
