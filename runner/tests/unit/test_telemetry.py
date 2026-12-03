@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+import requests
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, NumberDataPoint
 
 from coval_bench import telemetry
@@ -118,6 +119,31 @@ def test_shutdown_is_idempotent() -> None:
 def test_console_exporter_configures() -> None:
     telemetry.configure_metrics(_settings(otel_metrics_exporter="console"))
     assert telemetry._provider is not None
+
+
+def test_gcp_exporter_posts_to_the_telemetry_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    posted: list[str] = []
+
+    class _Session(requests.Session):
+        def __init__(self, credentials: object) -> None:
+            super().__init__()
+
+        def request(
+            self, method: str | bytes, url: str | bytes, *args: Any, **kwargs: Any
+        ) -> requests.Response:
+            posted.append(str(url))
+            response = requests.Response()
+            response.status_code = 200
+            return response
+
+    monkeypatch.setattr("google.auth.default", lambda: (object(), "project"))
+    monkeypatch.setattr("google.auth.transport.requests.AuthorizedSession", _Session)
+
+    telemetry.configure_metrics(_settings(otel_metrics_exporter="gcp"))
+    telemetry.record_probe(kind="stt", provider="deepgram", model="nova-3", outcome="ok")
+    telemetry.shutdown_metrics()
+
+    assert posted == ["https://telemetry.googleapis.com/v1/metrics"]
 
 
 @pytest.mark.parametrize(
