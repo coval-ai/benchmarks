@@ -18,11 +18,9 @@ from structlog.testing import capture_logs
 
 from coval_bench.config import Settings
 from coval_bench.providers.base import TranscriptionResult
-from coval_bench.runner.orchestrator import (
-    _stt_silent_failure,
-    _transcribe_with_whisper,
-)
+from coval_bench.runner.provider_call import _stt_silent_failure
 from coval_bench.runner.retry import with_retry
+from coval_bench.runner.sweep import _transcribe_with_whisper
 
 # ---------------------------------------------------------------------------
 # Shared test settings
