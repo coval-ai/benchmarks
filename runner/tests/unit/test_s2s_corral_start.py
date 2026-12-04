@@ -190,6 +190,19 @@ def test_a_refused_start_raises_with_the_status(monkeypatch: pytest.MonkeyPatch)
         start_corral(_JOB, ["benchmark"])
 
 
+@pytest.mark.parametrize("status,nothing_started", [(403, True), (503, True), (504, False)])
+def test_only_a_clear_refusal_says_nothing_started(
+    monkeypatch: pytest.MonkeyPatch, status: int, nothing_started: bool
+) -> None:
+    def _post(url: str, **kwargs: Any) -> httpx.Response:
+        return httpx.Response(status, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "post", _post)
+    with pytest.raises(CorralStartError) as refused:
+        start_corral(_JOB, ["benchmark"])
+    assert refused.value.nothing_started is nothing_started
+
+
 def test_an_unreachable_cloud_run_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     def _post(url: str, **kwargs: Any) -> httpx.Response:
         raise httpx.ConnectError("down")
@@ -204,8 +217,9 @@ def test_a_start_that_times_out_may_have_started(monkeypatch: pytest.MonkeyPatch
         raise httpx.ReadTimeout("slow")
 
     monkeypatch.setattr(httpx, "post", _post)
-    with pytest.raises(CorralStartError, match="may have started"):
+    with pytest.raises(CorralStartError, match="may have started") as unanswered:
         start_corral(_JOB, ["benchmark"])
+    assert not unanswered.value.nothing_started
 
 
 def test_a_slow_sign_in_never_sends_the_start(monkeypatch: pytest.MonkeyPatch) -> None:

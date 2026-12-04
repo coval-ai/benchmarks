@@ -11,7 +11,6 @@ starts it. Every started run spends provider credits.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
 from typing import Any
 
 import structlog
@@ -27,15 +26,14 @@ from coval_bench.api.internal import never_shared
 from coval_bench.config import Settings
 from coval_bench.db.registry_store import RegistryStore
 from coval_bench.registries import Benchmark
-from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.s2s.corral_start import (
     CorralStartError,
     catalog_models,
-    corral_args,
     running_execution,
     start_corral,
 )
-from coval_bench.s2s.run_plan import JUDGE, RunPlan, run_plan
+from coval_bench.s2s.run_plan import RunPlan, run_plan
+from coval_bench.s2s.run_start import CannotStart, check_model, run_start
 from coval_bench.s2s.scenario_map import read_scenario_map
 
 logger = structlog.get_logger("coval_bench.api.admin_runs")
@@ -67,30 +65,6 @@ class AdminRunOut(BaseModel):
     personas: list[str]
     metrics: list[str]
     started_by: str | None
-
-
-def _known(noun: str, asked: Sequence[str] | None, listed: Sequence[str], test_set: str) -> None:
-    if asked is not None and len(set(asked)) != len(asked):
-        raise HTTPException(422, f"a {noun} is named more than once")
-    missing = [name for name in asked or () if name not in listed]
-    if missing:
-        have = ", ".join(listed) or "none"
-        raise HTTPException(422, f"{test_set} has no {noun} {', '.join(missing)}; it has {have}")
-
-
-def _corral_model(plan: RunPlan, provider: str, model: str) -> tuple[str, str | None]:
-    """The name Corral runs the model under, and whose prompt it borrows when it has none."""
-    own = plan.agent_for(provider, model)
-    if own is not None:
-        return own, None
-    name = f"{provider}/{model}"
-    if name in plan.agents:
-        raise HTTPException(422, f"{name} is another model's agent on {plan.test_set}")
-    if plan.has_prompt_file:
-        return name, None
-    if plan.prompt_holder is None:
-        raise HTTPException(422, f"{name} has no agent on {plan.test_set} to take its prompt from")
-    return name, plan.prompt_holder
 
 
 async def _plan(test_set: str, settings: Settings) -> RunPlan:
@@ -141,34 +115,22 @@ async def start_admin_run(
     record = await RegistryStore(pool).get_model(body.model_id)
     if record is None or record.modality is not Benchmark.S2S:
         raise HTTPException(404, "no such S2S model")
-    if (
-        record.architecture is not Architecture.SPEECH_TO_SPEECH
-        or record.orchestration is Orchestration.PLATFORM
-    ):
-        raise HTTPException(422, "only a speech-to-speech model on the harness can be started")
-    plan = await _plan(body.test_set, settings)
-    _known("persona", body.personas, plan.personas, plan.test_set)
-    _known("metric", body.metrics, plan.metrics, plan.test_set)
-    if body.metrics is not None and JUDGE in plan.metrics and JUDGE not in body.metrics:
-        raise HTTPException(422, f"{plan.test_set} runs are only stored with its {JUDGE} metric")
-    model, prompt_from = _corral_model(plan, record.provider, record.model)
+    try:
+        check_model(record)
+        plan = await _plan(body.test_set, settings)
+        start = run_start(record, plan, personas=body.personas, metrics=body.metrics)
+    except CannotStart as exc:
+        raise HTTPException(422, str(exc)) from exc
     if not body.force:
         catalog = await asyncio.to_thread(catalog_models)
-        if catalog is not None and model not in catalog:
+        if catalog is not None and start.model not in catalog:
             raise HTTPException(
-                404, f"Corral's catalog has no {model}; pass force to start it anyway"
+                404, f"Corral's catalog has no {start.model}; pass force to start it anyway"
             )
-        await _block_duplicate(job, model, plan.test_set)
-    args = corral_args(
-        model=model,
-        test_set=plan.test_set,
-        personas=body.personas,
-        metrics=body.metrics,
-        prompt_from=prompt_from,
-    )
+        await _block_duplicate(job, start.model, start.test_set)
     try:
         execution = await asyncio.wait_for(
-            asyncio.to_thread(start_corral, job, args), timeout=_START_TIMEOUT_S
+            asyncio.to_thread(start_corral, job, list(start.args)), timeout=_START_TIMEOUT_S
         )
     except TimeoutError as exc:
         raise HTTPException(
@@ -180,14 +142,14 @@ async def start_admin_run(
         "admin_run_started",
         user_id=admin.user_id,
         model_id=record.id,
-        test_set=plan.test_set,
+        test_set=start.test_set,
         execution=execution,
     )
     return AdminRunOut(
         execution=execution,
-        model=model,
-        test_set=plan.test_set,
-        personas=body.personas or list(plan.personas),
-        metrics=body.metrics or list(plan.metrics),
+        model=start.model,
+        test_set=start.test_set,
+        personas=list(start.personas),
+        metrics=list(start.metrics),
         started_by=admin.email,
     )

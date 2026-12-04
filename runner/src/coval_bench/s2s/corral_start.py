@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -26,7 +27,14 @@ _catalog: dict[str, tuple[float, frozenset[str]]] = {}
 
 
 class CorralStartError(Exception):
-    """Cloud Run did not start the job; the message is safe to show an admin."""
+    """Cloud Run did not start the job; the message is safe to show an admin.
+
+    ``nothing_started`` is true only when the run cannot have started.
+    """
+
+    def __init__(self, message: str, *, nothing_started: bool = False) -> None:
+        super().__init__(message)
+        self.nothing_started = nothing_started
 
 
 def corral_args(
@@ -66,11 +74,15 @@ def start_corral(job: str, args: Sequence[str]) -> str:
         token = _token()
     except Exception as exc:
         logger.warning("corral_start_failed", job=job, error=type(exc).__name__)
-        raise CorralStartError("could not sign in to Cloud Run; nothing was started") from exc
+        raise CorralStartError(
+            "could not sign in to Cloud Run; nothing was started", nothing_started=True
+        ) from exc
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         logger.warning("corral_start_failed", job=job, error="SignInTooSlow")
-        raise CorralStartError("signing in to Cloud Run took too long; nothing was started")
+        raise CorralStartError(
+            "signing in to Cloud Run took too long; nothing was started", nothing_started=True
+        )
     try:
         response = httpx.post(
             f"https://run.googleapis.com/v2/{job}:run",
@@ -81,8 +93,10 @@ def start_corral(job: str, args: Sequence[str]) -> str:
         response.raise_for_status()
     except httpx.HTTPStatusError as exc:
         logger.warning("corral_start_refused", job=job, status=exc.response.status_code)
+        status = exc.response.status_code
         raise CorralStartError(
-            f"Cloud Run refused to start the run (HTTP {exc.response.status_code})"
+            f"Cloud Run refused to start the run (HTTP {status})",
+            nothing_started=status < 500 or status == 503,
         ) from exc
     except httpx.TimeoutException as exc:
         logger.warning("corral_start_failed", job=job, error=type(exc).__name__)
@@ -114,8 +128,18 @@ def _flag_value(args: Sequence[object], flag: str) -> object:
     return args[args.index(flag) + 1] if flag in args[:-1] else None
 
 
-def running_execution(job: str, model: str, test_set: str) -> str | None:
-    """The unfinished execution of ``job`` running ``model`` on ``test_set``, if there is one."""
+@dataclass(frozen=True)
+class Execution:
+    """One execution of the Corral job, as Cloud Run lists it."""
+
+    name: str
+    args: tuple[object, ...]
+    created: str
+    finished: bool
+
+
+def executions(job: str) -> Iterator[Execution]:
+    """Every execution of ``job`` Cloud Run lists, read a page at a time as it is asked for."""
     try:
         headers = {"Authorization": f"Bearer {_token()}"}
         params: dict[str, str | int] = {"pageSize": 100}
@@ -129,21 +153,30 @@ def running_execution(job: str, model: str, test_set: str) -> str | None:
             response.raise_for_status()
             listing: Any = response.json()
             for execution in listing.get("executions", []):
-                if execution.get("completionTime"):
-                    continue
                 containers = (execution.get("template") or {}).get("containers") or [{}]
-                args = containers[0].get("args") or []
-                if (
-                    _flag_value(args, "--s2s") == model
-                    and _flag_value(args, "--assets") == test_set
-                ):
-                    return str(execution.get("name", "")).rsplit("/", 1)[-1]
+                yield Execution(
+                    name=str(execution.get("name", "")).rsplit("/", 1)[-1],
+                    args=tuple(containers[0].get("args") or []),
+                    created=str(execution.get("createTime") or ""),
+                    finished=bool(execution.get("completionTime")),
+                )
             if not listing.get("nextPageToken"):
                 break
             params["pageToken"] = listing["nextPageToken"]
     except Exception as exc:
         logger.warning("corral_running_check_failed", job=job, error=type(exc).__name__)
         raise CorralStartError("could not check whether this run is already going") from exc
+
+
+def running_execution(job: str, model: str, test_set: str) -> str | None:
+    """The unfinished execution of ``job`` running ``model`` on ``test_set``, if there is one."""
+    for execution in executions(job):
+        if (
+            not execution.finished
+            and _flag_value(execution.args, "--s2s") == model
+            and _flag_value(execution.args, "--assets") == test_set
+        ):
+            return execution.name
     return None
 
 
