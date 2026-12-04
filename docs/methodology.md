@@ -1,209 +1,243 @@
 # Methodology
 
-How the speech-to-text (STT) and text-to-speech (TTS) numbers on
-[benchmarks.coval.ai](https://benchmarks.coval.ai) are produced. Speech-to-speech
-and LLM results come from a separate pipeline and are not covered here.
+This is how we produce the speech-to-text (STT) and text-to-speech (TTS)
+numbers on [benchmarks.coval.ai](https://benchmarks.coval.ai). Speech-to-speech
+and LLM results come from a different pipeline and aren't covered here.
 
-Every model is measured two ways, by two separate jobs:
+We measure every model two ways, with two separate jobs.
 
-- The **latency probe** times one short call to every model every 30 minutes.
-  It scores nothing.
-- The **quality sweep** runs every item of every dataset through a model once
-  and scores the output. It is repeated only when the model or the dataset
-  changes.
+The latency probe makes one short call to every model every 30 minutes and
+records how long it took. It doesn't score the output.
 
-Latency is a time series because it drifts with provider load. Quality is a
-single number per model version because the same model on the same clips gives
-the same answer.
+The quality sweep runs a model through every item of every dataset and scores
+what comes back. We only do it again when the model or the dataset changes.
+
+We split them because they behave differently. Latency moves around with
+provider load, so you want to watch it over time. Quality doesn't, since the
+same model on the same clips gives you the same answer.
 
 ## Latency probe
 
-Each tick sends every model the same input: one clip from `stt-probe-v1` for
-STT, and one fixed sentence for TTS. Models are called one at a time, so nothing
-on our side competes with the call being timed. There is one call per model and
-no retry. A failed call is stored as a failure and shown as a gap, not hidden.
+Every 30 minutes we send each model the same input. For STT that's one clip
+from `stt-probe-v1`, and for TTS it's one fixed sentence. We call models one at
+a time so nothing on our side is competing with the call we're timing. Each
+model gets one call and no retry. If the call fails we store the failure, and
+you'll see it as a gap on the chart.
 
-**STT.** The clip is streamed in real time, in 100 ms chunks, with the silence
-after the end of speech cut off. Two timings are stored:
+### STT timings
 
-- **TTFS (time to final segment)** is the headline. It is the time from the end
-  of speech to the final transcript. The end of speech is a fixed offset
-  computed once for the clip by a voice activity detector, so it is the same
-  anchor for every provider.
-- **TTFT (time to first token)** is the time until the first transcript text
-  arrives.
+We stream the clip in real time, in 100 ms chunks, and cut off the silence
+after the speaker stops. We store two timings.
 
-**TTS.** The timing is **TTFA (time to first audio)**, and it is the wait a
-listener would notice:
+TTFS (time to final segment) is the one we lead with. It's how long after the
+speaker stops talking you get the final transcript. The "stops talking" point
+is worked out once per clip with a voice activity detector, so every provider
+is measured from the same spot.
+
+TTFT (time to first token) is how long until the first bit of transcript shows
+up.
+
+### TTS timing
+
+For TTS we report TTFA (time to first audio), which is how long a listener
+waits before they hear something:
 
     TTFA = (first audio chunk arrives − synthesis starts)
            + leading silence in the stream before the first audible sample
 
-The first term is wall-clock time. The second is measured from the audio by
-`first_audible_offset_ms` in `runner/src/coval_bench/metrics/ttfa.py`, and is
-stored next to the total. If the silence can't be measured, TTFA falls back to
-the arrival time alone.
+The first part is wall-clock time. The second part we measure from the audio
+itself, with `first_audible_offset_ms` in
+`runner/src/coval_bench/metrics/ttfa.py`, and we store it next to the total. If
+we can't measure the silence, TTFA is just the arrival time.
 
-**What the clock leaves out.** Timings measure the model, not connection
-setup. TCP, TLS and the protocol handshake finish before the clock starts for
-every provider. Streaming providers complete their handshake inside the call
-before the first byte of input is sent. HTTP providers share a connection pool
-that is opened once before the tick (`Provider.warmup()` in
-`runner/src/coval_bench/providers/base.py`). The pool uses HTTP/2. An HTTP TTS
-call that negotiated anything else, or went out on a cold connection, is stored
-as a failure, because its timing would include connection setup.
+### What we don't time
 
-**Charts.** The last 24 hours shows one point per tick. Seven days is bucketed
-by the hour and 30 days by the day; a point is the mean of its bucket, or a
-percentile when one is selected.
+We want to time the model, so connection setup stays out of it. TCP, TLS and
+the protocol handshake are all finished before the clock starts, for every
+provider.
+
+Streaming providers finish their handshake inside the call, before we send any
+input. HTTP providers share a connection pool that we open once before the
+tick. That's `Provider.warmup()` in `runner/src/coval_bench/providers/base.py`.
+The pool uses HTTP/2. If an HTTP TTS call ends up on anything else, or on a
+cold connection, we store it as a failure, because its timing would include
+connection setup.
+
+### Charts
+
+The 24 hour view has one point per tick. The 7 day view groups points by the
+hour and the 30 day view groups them by the day. Each point is the mean of its
+group, or a percentile if you pick one.
 
 ## Quality sweep
 
-A sweep is one model version against one dataset version, every item. It runs
-once. A new sweep starts only when the model's version or the dataset's version
-changes, and the site shows the latest completed sweep for the model's current
-version.
+A sweep takes one version of a model and one version of a dataset and runs
+every item. It happens once. We start a new one only when the model's version
+or the dataset's version changes. The site shows the latest finished sweep for
+the model's current version.
 
 | Benchmark | Datasets | Items | What it is |
 |---|---|---|---|
-| `stt-v3` | `stt-v3` | 877 | Conversational voice-agent speech from [pipecat-ai/stt-benchmark-data](https://huggingface.co/datasets/pipecat-ai/stt-benchmark-data): fragments, fillers, prompted turns. |
-| `stt-wildasr` | `stt-wildasr-clean`, `-clipping`, `-farfield`, `-noisegap`, `-phonecodec` | 277 each | The same read utterances from [bosonai/WildASR](https://huggingface.co/datasets/bosonai/WildASR), clean and under four degradations. |
+| `stt-v3` | `stt-v3` | 877 | Conversational voice-agent speech from [pipecat-ai/stt-benchmark-data](https://huggingface.co/datasets/pipecat-ai/stt-benchmark-data), with fragments, fillers and prompted turns. |
+| `stt-wildasr` | `stt-wildasr-clean`, `-clipping`, `-farfield`, `-noisegap`, `-phonecodec` | 277 each | The same read sentences from [bosonai/WildASR](https://huggingface.co/datasets/bosonai/WildASR), clean and with four kinds of degradation. |
 | `stt-wildasr-accent` | `stt-wildasr-accent` | 844 | Accented English speech from WildASR. |
 | `tts-v2` | `tts-v2` | 330 prompts per voice | Agent-to-customer passages, phonetic control sentences, and the older `tts-v1` prompts. The prompt bank is private. |
 
-A benchmark made of several datasets is published only when every one of them
-has a completed sweep.
+When a benchmark is made of several datasets, we only publish it once all of
+them have a finished sweep.
 
-**STT scoring.** Each clip is transcribed once and scored for word error rate
-(WER) against its reference.
+### How STT is scored
 
-**TTS scoring.** Each prompt is synthesized in each of the model's voices. The
-audio is transcribed by OpenAI `whisper-1`, and that transcript is scored for
-WER against the prompt written the way it sounds (`$12` as `twelve dollars`).
-So TTS WER measures intelligibility through one fixed recognizer, and it
-includes that recognizer's own mistakes.
+We transcribe each clip once and score the word error rate (WER) against the
+clip's reference transcript.
 
-**Failures.** An item the provider fails is tried again on a later run, up to
-three times. A sweep is complete when nothing is left to try, so a published
-score can cover slightly fewer items than the dataset has. The API reports both
-counts (`sample_count` and `expected_sample_count`).
+### How TTS is scored
 
-**Headline WER.** The number is corpus-level: substitutions, deletions and
-insertions summed over every item, divided by the summed reference words. It is
-not an average of per-clip percentages, which would let one miss on a 4-word
-clip weigh the same as a perfect 41-word clip.
+We synthesize each prompt in each of the model's voices, then transcribe the
+audio with OpenAI `whisper-1` and score that transcript for WER. The reference
+is the prompt written the way it sounds, so `$12` is `twelve dollars`.
 
-**Latency during a sweep.** The same timings are recorded for every sweep item
-and reported as percentiles over the sweep. They sit next to the quality score
-and have no time range.
+That means TTS WER is really a measure of how well one fixed recognizer can
+understand the audio. Whisper makes its own mistakes, and those are in the
+number too.
+
+### Failed items
+
+If a provider fails on an item we try it again on a later run, up to three
+times. A sweep is finished when there's nothing left to try, so a published
+score can cover a few less items than the dataset has. The API gives you both
+counts, `sample_count` and `expected_sample_count`.
+
+### The headline WER
+
+We add up the substitutions, deletions and insertions across every item and
+divide by the total number of reference words. We don't average the per-clip
+percentages, because then one miss on a 4-word clip would count as much as a
+perfect 41-word clip.
+
+### Latency during a sweep
+
+We record the same timings for every sweep item and report them as percentiles
+over the whole sweep. They sit next to the quality score and don't have a time
+range.
 
 ### Datasets
 
-Every audio file in an STT manifest carries a `sha256`. The runner checks it
-after download and refuses a file that doesn't match. Clips are loudness
-normalized. Manifests live in `runner/src/coval_bench/datasets/manifests/` and
-carry a `version`; changing a dataset means a new version, which triggers new
-sweeps. Selection rules, sources, licenses and rebuild commands are in the
-`README.md` in that directory.
+Every audio file in an STT manifest has a `sha256`. We check it after download
+and refuse a file that doesn't match. Clips are loudness normalized.
 
-A reference transcript is what the speaker says in the recording, not the
-script they were reading. Misspoken words are written as spoken and repeated
-words are kept. A clip that ends on a cut-off word is dropped, since no
-transcript of it is fair to score against.
+Manifests live in `runner/src/coval_bench/datasets/manifests/` and each one has
+a `version`. Changing a dataset means bumping the version, and that kicks off
+new sweeps. The `README.md` in that directory has the selection rules, sources,
+licenses and rebuild commands.
+
+A reference transcript is what the speaker actually says in the recording,
+which isn't always the script they were reading. If they misspeak, we write
+what they said, and we keep repeated words. If a clip ends on a cut-off word we
+drop it, since there's no fair transcript to score against.
 
 ### Models
 
-The models being measured are rows in the benchmark database, not a list in
-the code. Each row carries the exact provider model identifier and a version.
-Bumping the version marks the model as changed and queues fresh sweeps.
+The list of models we measure lives in the benchmark database. Each one has
+the exact model identifier the provider uses, plus a version. When we bump the
+version we're saying the model changed, and it gets fresh sweeps.
 
 ## WER normalization
 
-WER is computed after the same normalization is applied to the reference and
-the model's output: `whisper_normalizer`'s `EnglishTextNormalizer`, wrapped by
-`normalize_text` in `runner/src/coval_bench/metrics/wer.py`. It folds spoken
-and written forms of numbers, dates, currency and percentages together, expands
-contractions, drops filler words, maps British spellings to American, and
-strips diacritics and punctuation.
+Before we compute WER we run the reference and the model's output through the
+same normalization. It's `whisper_normalizer`'s `EnglishTextNormalizer`,
+wrapped by `normalize_text` in `runner/src/coval_bench/metrics/wer.py`. It
+treats spoken and written numbers, dates, currency and percentages as the same
+thing, expands contractions, drops filler words, maps British spellings to
+American, and strips diacritics and punctuation.
 
-`normalize_text` adds a few rules of its own:
+`normalize_text` adds a few rules on top:
 
-- Ellipses and other punctuation-only tokens are never scored as words.
+- Ellipses and other punctuation-only tokens never count as words.
 - Words inside parentheses are kept.
 - Initialisms lose their periods, so `U.S.` and `US` match.
-- A possessive `'s` drops its apostrophe. Only `'s` after a pronoun-like word
-  (`it's`, `that's`) is treated as a contraction, so `John's going` will not
-  match a reference that spells out `John is going`.
-- Clock times normalize the way they are spoken (`9:40` and `nine forty`).
+- A possessive `'s` just drops its apostrophe. We only treat `'s` as a
+  contraction after a pronoun-like word (`it's`, `that's`), so `John's going`
+  won't match a reference that says `John is going`.
+- Clock times normalize the way you'd say them (`9:40` and `nine forty`).
 - Digits followed by a spelled-out number stay two numbers.
-- A small table of equivalent spellings (`ok`/`okay`, `team work`/`teamwork`)
-  is applied last.
+- A small table of equivalent spellings (`ok` and `okay`, `team work` and
+  `teamwork`) is applied last.
 
-The pipeline has a version, `wer.NORM_VERSION` (currently `"4"`), bumped on any
-change in behaviour. It is stored with every score and returned by the API as
-`metric_version`.
+The normalization has a version, `wer.NORM_VERSION`, currently `"4"`. We bump
+it whenever the behaviour changes. It's stored with every score and the API
+returns it as `metric_version`.
 
-A separate, experimental scorer is described in [Semantic WER](semantic-wer.md).
-It is a library only and does not feed any published number.
+There's also an experimental scorer described in
+[Semantic WER](semantic-wer.md). It's only a library for now and none of the
+published numbers use it.
 
 ## Metric exclusions
 
-A metric is withheld for a model when the provider's protocol makes the number
-measure something other than the model. It applies per model and metric, so a
-model excluded from one metric still publishes the others. The list and its
-reasons live in `runner/src/coval_bench/registries/metrics.py`.
+Sometimes a provider's protocol makes a metric measure something other than
+the model. When that happens we leave the metric out for that model. It's
+decided per model and per metric, so the model's other metrics still show up.
+The list and the reasons are in
+`runner/src/coval_bench/registries/metrics.py`.
 
-The usual case is an emission cadence. TTFT assumes a provider sends a partial
-when it has one. A provider that emits on a fixed interval reports the wait for
-its next tick instead, which can't go below the interval however fast the model
-is. TTFS is withheld the same way when a provider has no way to be told the
-speech has ended, because the number then includes its own endpoint detection.
+The usual reason is a fixed emission interval. TTFT assumes a provider sends a
+partial as soon as it has one. Some providers send partials on a timer, so what
+we'd measure is the wait for the next tick of that timer, and it can never be
+lower than the interval no matter how fast the model is.
+
+We leave out TTFS for a similar reason when a provider gives us no way to tell
+it the speaker has stopped. The number would then include the provider's own
+end-of-speech detection.
 
 ## Libraries
 
-Edit distance comes from `jiwer` and normalization from `whisper-normalizer`.
-Both are pinned in `runner/uv.lock` (currently `jiwer` 4.0.0 and
-`whisper-normalizer` 0.1.12).
+Edit distance comes from `jiwer` and normalization comes from
+`whisper-normalizer`. Both are pinned in `runner/uv.lock`, currently `jiwer`
+4.0.0 and `whisper-normalizer` 0.1.12.
 
 ## Running it yourself
 
-The README has the local setup. With the database up and a provider key in
-`.env`:
+The README covers local setup. Once the database is up and you have a provider
+key in `.env`:
 
     docker compose run --rm runner probe-latency --kind stt
     docker compose run --rm runner sweep --kind stt --only <provider>/<model>
 
-A sweep downloads the same audio, checks the same hashes and applies the same
-normalization, so its WER is comparable to the published one. Latency depends
-on where you run it; ours runs in `us-east-1`.
+A sweep downloads the same audio, checks the same hashes and uses the same
+normalization, so the WER you get is comparable to ours. Latency depends on
+where you run it. We run in `us-east-1`.
 
 ## Changes
 
-Numbers from before a change are not comparable with numbers after it.
+When we change how something is measured, numbers from before and after can't
+be compared.
 
-- **2026-11.** STT and TTS moved to the latency probe and quality sweep
-  described here. Before this, scheduled runs scored a random sample of each
-  dataset every cycle, and headline numbers pooled every run in a time window.
-- **2026-11.** Normalization gained the extra rules listed above (versions
-  `"3"` and `"4"`). WER dropped for models that emit punctuated, formatted
+- 2026-11: STT and TTS moved to the latency probe and quality sweep described
+  here. Before that, scheduled runs scored a random sample of each dataset
+  every cycle, and the headline numbers pooled every run in a time window.
+- 2026-11: Normalization picked up the extra rules listed above (versions
+  `"3"` and `"4"`). WER went down for models that return punctuated, formatted
   transcripts.
-- **2026-09.** Headline WER became corpus-level. It was the mean of per-clip
-  percentages before.
-- **2026-07.** Normalization moved to `EnglishTextNormalizer`. The hand-rolled
-  pipeline before it corrupted many number forms
+- 2026-09: The headline WER became the pooled number described above. It used
+  to be the mean of per-clip percentages.
+- 2026-07: Normalization moved to `EnglishTextNormalizer`. The hand-written
+  one before it mangled a lot of number forms
   ([issue #218](https://github.com/coval-ai/benchmarks/issues/218)).
-- **2026-05.** TTFA began to include leading silence. It measured only the
-  arrival of the first chunk before.
+- 2026-05: TTFA started including leading silence. Before that it was only the
+  arrival of the first chunk.
 
 ## Caveats
 
-- The STT datasets are public, so providers may have trained on them. The
-  `stt-v3` references are model-generated and then corrected by ear where they
-  were wrong, not fully human-transcribed, so its absolute WER carries a small
-  reference-error floor shared by every model.
-- The latency probe uses one clip and one sentence. It shows how a model's
-  latency moves over time and how models compare on the same input, not how
-  latency varies with the input.
-- This is a research benchmark. Results reflect specific datasets and a
-  specific method and may not generalize to production traffic. See the
-  Apache-2.0 `LICENSE` for the warranty disclaimer.
+The STT datasets are public, so providers may have trained on them.
+
+The `stt-v3` references were generated by a model and then fixed by ear where
+we found them wrong. They weren't transcribed by a person from scratch, so
+there's a small error floor in the absolute WER that every model shares.
+
+The latency probe uses one clip and one sentence. It's good for seeing how a
+model's latency moves over time and how models compare on the same input. It
+won't tell you how latency changes with different inputs.
+
+This is a research benchmark. The results come from specific datasets and a
+specific method and may not carry over to your production traffic. See the
+Apache-2.0 `LICENSE` for the warranty disclaimer.
