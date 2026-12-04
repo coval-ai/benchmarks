@@ -208,7 +208,7 @@ def _transcode_and_hash(clips: list[Clip], work_dir: Path, *, normalize: bool = 
 
             data = resample_poly(data, _TARGET_SR, samplerate)
         if normalize:
-            data = data * _loudness_gain(data)
+            data = data * _loudness_gain(data.astype(np.float32, copy=False))
         sf.write(str(clip.wav_path), data, _TARGET_SR, subtype="PCM_16")
         clip.sha256 = _hash_file(clip.wav_path)
 
