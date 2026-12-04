@@ -80,7 +80,7 @@ dev = [
     "pip-licenses>=5.5.5",
     "pyarrow>=17",
     "pytest-xdist>=3.6",
-    "coval-bench[livekit]",
+    "coval-bench[livekit,google-stt,google-tts,hume-tts]",
 ]
 
 [build-system]
@@ -110,9 +110,6 @@ extend-select = ["E", "F", "I", "B", "UP", "SIM", "S", "ANN"]
 
 [tool.ruff.format]
 # defaults
-
-[tool.ty.analysis]
-replace-imports-with-any = ["google.cloud.**"]
 
 [tool.ty.rules]
 unused-ignore-comment = "error"
