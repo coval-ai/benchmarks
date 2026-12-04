@@ -247,6 +247,26 @@ async def test_an_item_the_provider_fails_is_run_again_on_the_next_run(
     assert _query(pg_conn, _QUEUE) == []
 
 
+async def test_a_dead_key_stops_the_sweep_and_costs_no_tries(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(
+            monkeypatch,
+            tmp_path,
+            pool,
+            {"ds-1": "1.0.0"},
+            lambda n: RuntimeError("HTTP 402 payment required") if n == 1 else "hello world",
+        )
+        summary = await _run()
+    finally:
+        await pool.close()
+
+    assert (summary.called, summary.failed, summary.completed) == (1, 1, 0)
+    assert _query(pg_conn, _QUEUE) == [("s1", 3, None), ("s2", 3, None)]
+
+
 async def test_an_item_out_of_tries_stays_queued_at_zero_and_the_sweep_completes(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -466,7 +486,7 @@ async def test_a_failed_whisper_call_is_counted_against_whisper(
         await pool.close()
         telemetry.shutdown_metrics()
 
-    assert points[(telemetry.SWEEP_ITEMS_COUNTER, "openai", "credit")] == 2
+    assert points[(telemetry.SWEEP_ITEMS_COUNTER, "openai", "credit")] == 1
 
 
 async def test_a_run_reports_each_items_outcome_and_what_it_left_queued(
@@ -480,7 +500,7 @@ async def test_a_run_reports_each_items_outcome_and_what_it_left_queued(
             tmp_path,
             pool,
             {"ds-1": "1.0.0"},
-            lambda n: RuntimeError("rejected: HTTP 401") if n == 1 else "hello world",
+            lambda n: RuntimeError("rejected: HTTP 401") if n == 2 else "hello world",
         )
         await _run()
         points = _points(reader)

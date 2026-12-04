@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import structlog
 
 from coval_bench import gcs, telemetry
+from coval_bench.arena.provider_health import BENCHING_REASONS, classify_failure
 from coval_bench.config import require_capture_bucket
 from coval_bench.datasets.loader import dataset_manifest, stt_item_fetcher
 from coval_bench.datasets.suite import SWEEP_STT_DATASETS, SWEEP_TTS_DATASETS
@@ -295,7 +296,10 @@ async def _work_sweep(
     summary: SweepSummary,
     progress: _Progress,
 ) -> bool:
-    """Run a sweep's queued items until they're done or time is up. False when time ran out."""
+    """Run a sweep's queued items until they're done or time is up. False when time ran out.
+
+    A dead or unfunded key stops the sweep for this run and costs its items no tries.
+    """
     loop = asyncio.get_running_loop()
     if kind == "stt":
         fetch = stt_item_fetcher(sweep.dataset_id, settings=settings)
@@ -345,6 +349,12 @@ async def _work_sweep(
         )
         if output.error is not None:
             summary.failed += 1
+            if (
+                output.failed_at != "upload"
+                and classify_failure(output.status_code, output.error) in BENCHING_REASONS
+            ):
+                log.warning("sweep_stopped_on_dead_key", error=output.error)
+                return True
             await record_failure(
                 pool,
                 sweep_id=sweep.id,
