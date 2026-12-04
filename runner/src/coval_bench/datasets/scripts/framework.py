@@ -23,7 +23,7 @@ import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import numpy.typing as npt
@@ -180,7 +180,7 @@ def balanced_sample(
     return selected
 
 
-def _loudness_gain(data: npt.NDArray[np.float32]) -> float:
+def _loudness_gain(data: npt.NDArray[np.floating]) -> float:
     """Gain to reach the RMS target, peak-capped; silent clips pass through unchanged."""
     rms = float((data**2).mean()) ** 0.5
     peak = float(abs(data).max())
@@ -200,7 +200,8 @@ def _transcode_and_hash(clips: list[Clip], work_dir: Path, *, normalize: bool = 
     for index, clip in enumerate(clips, start=1):
         clip.filename = f"{index:04d}.wav"
         clip.wav_path = work_dir / clip.filename
-        data, samplerate = sf.read(str(clip.audio_path), dtype="float32", always_2d=False)
+        audio, samplerate = sf.read(str(clip.audio_path), dtype="float32", always_2d=False)
+        data = cast("npt.NDArray[np.floating]", audio)
         if data.ndim > 1:
             data = data.mean(axis=1)
         if samplerate != _TARGET_SR:
