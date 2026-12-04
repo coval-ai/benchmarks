@@ -1,9 +1,8 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Keep GitHub Actions action versions current.
-# Python and Docker dependencies are managed by uv.lock — Dependabot is NOT
-# configured for those ecosystems (uv.lock is not a format Dependabot groks).
+# Keep GitHub Actions action versions and the runner's Python packages current.
+# Patch and minor Python bumps arrive as one grouped PR; majors come one at a time.
 
 version: 2
 
@@ -16,3 +15,17 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
+
+  - package-ecosystem: uv
+    directory: /runner
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      python-minor-and-patch:
+        update-types:
+          - minor
+          - patch
