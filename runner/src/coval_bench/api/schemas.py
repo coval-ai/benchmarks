@@ -610,7 +610,7 @@ class ModelOut(BaseModel):
     version: int
     price_usd: float | None = None
     visibility: Visibility
-    collected: bool | None = None
+    collected: bool
     arena_enabled: bool | None = None
     voice: str | None = None
     voices: list[Voice] | None = None
