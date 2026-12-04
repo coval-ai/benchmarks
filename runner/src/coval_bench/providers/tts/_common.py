@@ -129,7 +129,7 @@ def finalize_tts_result(
     ended without synthesising anything and without recognising why. Every provider
     reaches its final ``finalize_tts_result`` by falling out of that loop, so
     without this guard an error frame the provider *did* send but the integration
-    failed to match is discarded, and the row lands on the orchestrator's generic
+    failed to match is discarded, and the row lands on the latency probe's generic
     "no TTFA produced". Naming the state here is what keeps it diagnosable, for
     every provider at once. ``last_frames`` carries the last non-audio frames seen,
     when the caller retains them, so the provider's own wording survives even
@@ -144,7 +144,7 @@ def finalize_tts_result(
     # Audibility is a property of the audio alone, so it is judged whenever there is
     # audio — not only when both timestamps happen to be set. A provider that returned
     # PCM but left a timestamp unset would otherwise skip the check entirely and fall
-    # through to the orchestrator's generic reason.
+    # through to the latency probe's generic reason.
     offset_ms: float | None = None
     inaudible_audio = False
     if pcm:

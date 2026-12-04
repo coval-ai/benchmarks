@@ -4,8 +4,8 @@
 
 One ``RegisteredModel`` per ``(benchmark, provider, model)``. The rows live in
 ``benchmarks_v2.models`` and are read through ``db.registry_store.fetch_models``;
-the orchestrator runs every ``collected`` entry and the API serves only the
-``published`` ones to the public.
+the latency probe and quality sweep run every ``collected`` entry and the API
+serves only the ``published`` ones to the public.
 """
 
 from __future__ import annotations
@@ -120,8 +120,8 @@ class RegisteredModel(BaseModel, frozen=True, extra="forbid"):
     # unknown. Geo- or globally routed endpoints record where our runner's
     # traffic lands.
     region: Literal["us", "eu", "asia"] | None = None
-    # Do we spend money measuring it: the orchestrator schedules runs for it and
-    # the arena may pair it.
+    # Do we spend money measuring it: the probe and sweep run it and the arena
+    # may pair it.
     collected: bool
     # Who its results are served to: everyone, its own company and coval, or coval.
     visibility: Visibility

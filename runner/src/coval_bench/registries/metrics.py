@@ -101,8 +101,8 @@ class MetricValueContract(BaseModel, frozen=True):
         return self
 
 
-# ``units`` values must stay byte-identical to what the orchestrator has
-# always written to ``results.metric_units``; they are stored, not display-only.
+# ``units`` values must stay byte-identical to what's already in
+# ``results.metric_units``; they are stored, not display-only.
 METRIC_SPECS: dict[Metric, MetricSpec] = {
     Metric.WER: MetricSpec(
         display_name="Word Error Rate",
@@ -478,7 +478,7 @@ def validate_metric_values(
 
 # (provider, model) pairs whose metric is not comparable with the cohort:
 # TTFT gated by buffering rather than engine speed, TTFS acked without
-# finalizing. The orchestrator skips writing these rows; the API hides
+# finalizing. The latency probe doesn't store these; the API hides
 # historical ones.
 METRIC_EXCLUSIONS: dict[Metric, frozenset[tuple[str, str]]] = {
     Metric.TTFT: frozenset(

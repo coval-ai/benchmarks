@@ -4,7 +4,7 @@
 """GET /v1/providers — catalogue of benchmarked providers and models.
 
 The catalogue is read from the registry tables in Postgres — the same source
-of truth the orchestrator runs from, so the website can never drift from the
+of truth the runner runs from, so the website can never drift from the
 runner's reality. Uncollected models come back ``disabled=true``; unpublished
 models are omitted for public callers (a disabled entry would still leak
 existence) and included for callers entitled to them.

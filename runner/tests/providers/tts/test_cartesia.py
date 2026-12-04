@@ -42,7 +42,7 @@ async def test_cartesia_happy_path(fake_settings: Settings, tmp_path: Path) -> N
     assert result.provider == "cartesia"
     assert result.model == "sonic-3"
 
-    # Provider must not auto-delete — orchestrator owns lifecycle
+    # Provider must not auto-delete — the caller owns the file
     result.audio_path.unlink()
 
 

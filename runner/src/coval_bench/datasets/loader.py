@@ -5,7 +5,7 @@
 
 Design choice: two public entry points — ``load_stt_dataset`` and
 ``load_tts_dataset`` — rather than a single overloaded ``load_dataset``.
-This avoids a Union return type that the orchestrator would have to
+This avoids a Union return type that callers would have to
 discriminate on anyway.  ``load_dataset`` is kept as a thin dispatcher for
 back-compat and convenience; its return type is the union of both.
 

@@ -359,6 +359,28 @@ def _wire_run(monkeypatch: pytest.MonkeyPatch, insert: Any) -> None:
     )
 
 
+async def test_only_probes_the_named_models_and_rejects_a_name_it_cant_find(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored: list[Any] = []
+
+    async def insert(_pool: Any, result: Any) -> bool:
+        stored.append(result)
+        return True
+
+    _wire_run(monkeypatch, insert)
+
+    await latency_probe.run_latency_probes(
+        settings=_SETTINGS, kind="tts", only=frozenset({"acme/fast-2"})
+    )
+    with pytest.raises(ValueError, match=r"matched no collected tts model: \['acme/gone'\]"):
+        await latency_probe.run_latency_probes(
+            settings=_SETTINGS, kind="tts", only=frozenset({"acme/gone"})
+        )
+
+    assert [r.model_id for r in stored] == [2]
+
+
 async def test_each_stored_probe_is_counted_with_its_outcome(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

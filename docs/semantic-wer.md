@@ -100,7 +100,7 @@ penalize it. The draft does not infer whether an arbitrary multi-letter word
 was intended as another identifier segment.
 
 Library availability is not metric activation. This draft does not register a
-Metric enum, runner/orchestrator job, scheduler, database writer or migration,
+Metric enum, runner job, scheduler, database writer or migration,
 API route, dashboard display, or Terraform resource. No production benchmark
 uses Semantic WER until those paths are separately reviewed and enabled.
 

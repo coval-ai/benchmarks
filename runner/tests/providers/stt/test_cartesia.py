@@ -299,7 +299,7 @@ async def test_audio_to_final_none_on_partial_only(
     assert result.audio_to_final_seconds is None
     assert result.ttft_seconds is not None
     # No is_final arrived: TTFT is still measured, but the transcript stays
-    # incomplete so the orchestrator does not score WER from a fragment.
+    # incomplete so the sweep does not score WER from a fragment.
     assert result.complete_transcript is None
 
 
