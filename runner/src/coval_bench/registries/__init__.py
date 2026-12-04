@@ -3,7 +3,7 @@
 """Code-as-source-of-truth registries of leaderboard display metadata.
 
 Deliberately dependency-light: safe to import from the API, the db layer,
-and the orchestrator without pulling in metric-computation dependencies.
+and the runner without pulling in metric-computation dependencies.
 """
 
 from coval_bench.registries.benchmarks import Benchmark

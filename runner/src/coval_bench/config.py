@@ -242,8 +242,7 @@ class Settings(BaseSettings):
     # X-API-Key for the Coval API. SecretStr so it never lands in a log.
     coval_api_key: SecretStr | None = None
     # Voice-orchestration variants. Optional: a variant whose key is absent is
-    # skipped and logged rather than failing the run, matching the provider-key
-    # convention used by the STT/TTS orchestrator.
+    # skipped and logged rather than failing the run.
     vapi_api_key: SecretStr | None = None
     telnyx_api_key: SecretStr | None = None
     retell_api_key: SecretStr | None = None

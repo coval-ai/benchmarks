@@ -197,7 +197,7 @@ _INSERT_HISTORY = """
 
 # The same read for a database the latest column migrations have not reached
 # yet, newest column first. The API deploys ahead of its migrations, and this is
-# the read behind /v1/providers and the orchestrator's roster — the whole site
+# the read behind /v1/providers and the runner's roster — the whole site
 # goes dark if it fails for the window between the two. Each missing column
 # reads as unset until it exists.
 _SELECT_MODELS_BEFORE_PRICE = _SELECT_MODELS.replace("m.price_usd,", "NULL AS price_usd,")

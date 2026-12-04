@@ -1,6 +1,6 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: ANN401 -- adapter composes lazy runtime collaborators from orchestrator.
+# ruff: noqa: ANN401 -- adapter composes lazy runtime collaborators.
 """Frozen capture and durable replay for benchmark results."""
 
 from __future__ import annotations

@@ -40,7 +40,7 @@ class TimedTransport(httpx2.AsyncHTTPTransport):
     """httpx transport that timestamps each request for warmth diagnostics.
 
     The interval ``__t_headers - __t_submit`` contains connect time (if the
-    pool was cold) plus server-side processing. After the orchestrator's
+    pool was cold) plus server-side processing. After the latency probe's
     one-time warmup primes the pool, this interval should be small and
     stable; large or growing values indicate the pool is reconnecting
     mid-run.

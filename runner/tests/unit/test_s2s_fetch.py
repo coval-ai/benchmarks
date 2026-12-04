@@ -2685,7 +2685,6 @@ def test_log_run_unmapped_persona_emits_its_event_with_the_fix() -> None:
 
 
 def test_log_run_failed_emits_run_failed_event() -> None:
-    # Unchanged contract shared with the STT/TTS orchestrator's failure metric.
     with capture_logs() as logs:
         log_run_failed("s2s fetch failed for all providers")
     assert [entry["event"] for entry in logs] == ["RUN_FAILED"]

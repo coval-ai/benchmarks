@@ -27,8 +27,8 @@ from coval_bench.s2s.reimport import reimport_s2s
 from coval_bench.s2s.sync import sync_s2s
 
 # Backstop so a stalled connection can't hang a smoke probe forever. Loose enough
-# for a cold dedicated endpoint (handshake + cold inference); the production paths
-# use the orchestrator's tighter per-call timeouts instead.
+# for a cold dedicated endpoint (handshake + cold inference); the probe and sweep
+# use tighter per-call timeouts instead.
 _SMOKE_TIMEOUT_S = 120
 
 

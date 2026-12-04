@@ -32,7 +32,7 @@ from coval_bench.db.registry_store import fetch_models_with_ids
 from coval_bench.metrics import compute_ttfs
 from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.registries import METRIC_EXCLUSIONS, Benchmark, Metric
-from coval_bench.runner.model_selection import _select_models
+from coval_bench.runner.model_selection import _scheduled
 from coval_bench.runner.provider_call import (
     _STT_TIMEOUT_S,
     _TTS_TIMEOUT_S,
@@ -275,15 +275,12 @@ async def run_latency_probes(
         benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
         rows = [(i, m) for i, m in await fetch_models_with_ids(pool) if m.benchmark is benchmark]
         ids = {(m.provider, m.model): i for i, m in rows}
-        roster = [m for _, m in rows]
-        stt_models, tts_models = _select_models(
-            [m for m in roster if m.benchmark is Benchmark.STT],
-            [m for m in roster if m.benchmark is Benchmark.TTS],
-            source="shared",
-            benchmark_kind=kind,
-            only=only,
-        )
-        models = stt_models if kind == "stt" else tts_models
+        models = _scheduled([m for _, m in rows])
+        if only:
+            models = [m for m in models if f"{m.provider}/{m.model}" in only]
+            missing = only - {f"{m.provider}/{m.model}" for m in models}
+            if missing:
+                raise ValueError(f"--only matched no collected {kind} model: {sorted(missing)}")
         item = (
             load_stt_dataset(STT_PROBE_DATASET, settings=settings, sample_size=1).items[0]
             if kind == "stt" and models

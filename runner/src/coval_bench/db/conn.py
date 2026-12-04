@@ -3,7 +3,7 @@
 
 """Async psycopg3 connection pool, shared by the runner and the API.
 
-Usage (runner orchestrator / FastAPI lifespan)::
+Usage (runner / FastAPI lifespan)::
 
     async with lifespan_pool(settings) as pool:
         writer = RunWriter(pool)
@@ -16,7 +16,7 @@ Notes
   ``db-custom-1-3840`` allows ~50 connections; this stays well under.
 - ``open=False``: explicit open is required for psycopg3 ``AsyncConnectionPool``.
   Never rely on lazy open — wire ``.open()`` and ``.close()`` into your startup /
-  shutdown hook (FastAPI lifespan or runner orchestrator).
+  shutdown hook (FastAPI lifespan or the runner).
 - ``autocommit=False``: explicit transaction control for ``RunWriter``.
 - ``row_factory=dict_row``: rows returned as dicts; ``RunWriter`` uses
   ``Model.model_validate(row)`` to convert back to typed objects.
@@ -46,8 +46,8 @@ async def get_pool(
     The pool lives until ``lifespan_pool`` closes it, after which the next call
     builds a fresh one; psycopg refuses to reopen a closed pool.  Callers are
     responsible for calling ``.open()`` before use and ``.close()`` at shutdown.
-    Prefer ``lifespan_pool`` for FastAPI; use this directly in the runner
-    orchestrator's startup/shutdown hooks.
+    Prefer ``lifespan_pool`` for FastAPI; use this directly in the runner's
+    startup/shutdown hooks.
     """
     global _pool
     if _pool is None:

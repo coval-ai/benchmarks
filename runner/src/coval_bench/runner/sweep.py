@@ -55,7 +55,7 @@ from coval_bench.metrics import compute_ttfs, compute_wer
 from coval_bench.metrics.wer import NORM_VERSION
 from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.registries import Benchmark, Metric
-from coval_bench.runner.model_selection import _select_models
+from coval_bench.runner.model_selection import _scheduled
 from coval_bench.runner.provider_call import (
     _STT_TIMEOUT_S,
     _TTS_TIMEOUT_S,
@@ -409,17 +409,6 @@ async def _report_queued(
         logger.warning("sweep_queue_not_reported", exc_info=True)
 
 
-def _shared(roster: list[RegisteredModel], kind: Kind) -> list[RegisteredModel]:
-    stt_models, tts_models = _select_models(
-        roster if kind == "stt" else [],
-        roster if kind == "tts" else [],
-        source="shared",
-        benchmark_kind=kind,
-        only=None,
-    )
-    return stt_models if kind == "stt" else tts_models
-
-
 def _named(
     roster: list[RegisteredModel], only: frozenset[str], kind: Kind
 ) -> list[RegisteredModel]:
@@ -453,7 +442,7 @@ async def run_sweeps(
         records = [r for r in await RegistryStore(pool).list_models() if r.modality is benchmark]
         ids = {(r.provider, r.model): r.id for r in records}
         roster = [_registered(r) for r in records]
-        models = _named(roster, only, kind) if only else _shared(roster, kind)
+        models = _named(roster, only, kind) if only else _scheduled(roster)
         entries = {ids[(m.provider, m.model)]: m for m in models}
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}
         summary.models = len(models)

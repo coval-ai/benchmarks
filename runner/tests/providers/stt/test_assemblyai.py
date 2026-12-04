@@ -347,7 +347,7 @@ async def test_assemblyai_partial_only_leaves_complete_transcript_none(
 ) -> None:
     """No end_of_turn=true final means no scorable transcript.
 
-    The orchestrator scores WER on any non-null complete_transcript, so an
+    The sweep scores WER on any non-null complete_transcript, so an
     unfinalized partial hypothesis must not be promoted to it. Partials are
     still captured (ttft, partial_transcripts) — they just stay out of the
     transcript WER reads.
