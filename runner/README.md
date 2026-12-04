@@ -108,7 +108,7 @@ curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" \
   "$API_URL"/v1/admin/models
 ```
 
-The token lasts an hour and needs only a normal `gcloud auth login`. Model history records the caller's subject and email either way. A 401 means the token could not be verified; a 403 means it verified but the account is not staff.
+The same Google token is staff on `/v3`, so it can change a metric or a company there. The token lasts an hour and needs only a normal `gcloud auth login`. Model history records the caller's subject and email either way. A 401 means the token could not be verified; a 403 means it verified but the account is not staff.
 
 **Early-access models** are stripped from every data endpoint unless the request carries a Clerk session token. The coval org sees everything, a partner org sees what `CLERK_ORG_PROVIDERS` names for it, and anything else gets the public view. The response says which case applied in `X-EA-Token-Status`.
 

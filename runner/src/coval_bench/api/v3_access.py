@@ -3,8 +3,9 @@
 
 """Who may see what on ``/v3``.
 
-The proof is a bearer token: a Clerk session token, or a Clerk API key that an org
-owns. The coval org sees everything. An org set on a company sees that company's
+The proof is a bearer token: a Clerk session token, a Clerk API key that an org
+owns, or the Google identity token of an admin, who counts as the coval org. The coval
+org sees everything. An org set on a company sees that company's
 partner-level models, and partner-level metrics on that company's models. Anyone else
 gets the public view. Which org belongs to which company is read from the ``companies``
 table on each request, so a change takes effect at once.
@@ -19,7 +20,7 @@ import psycopg
 from fastapi import Depends, Header, HTTPException, Response
 from psycopg_pool import AsyncConnectionPool
 
-from coval_bench.api import clerk
+from coval_bench.api import clerk, google_auth
 from coval_bench.api.deps import (
     bearer_token,
     get_metric_shares,
@@ -72,6 +73,8 @@ async def caller(
     if authorization is None or settings.clerk_issuer is None:
         return Caller("absent")
     token = bearer_token(authorization)
+    if token is not None and google_auth.looks_like_google(token):
+        return _google_caller(token, settings)
     org_id: object
     if token is not None and token.count(".") != 2:
         if settings.clerk_secret_key is None:
@@ -104,6 +107,16 @@ async def caller(
     if settings.clerk_coval_org and org_id == settings.clerk_coval_org:
         return Caller("accepted", "coval", org_id=org_id)
     return Caller("accepted", org_id=org_id)
+
+
+def _google_caller(token: str, settings: Settings) -> Caller:
+    identity = google_auth.verify(token, settings)
+    if identity is None:
+        return Caller("unknown")
+    admins = {email.lower() for email in settings.admin_google_emails}
+    if identity.email in admins and settings.clerk_coval_org:
+        return Caller("accepted", "coval", org_id=settings.clerk_coval_org)
+    return Caller("accepted")
 
 
 def coval_only(response: Response, who: Caller = Depends(caller)) -> Caller:

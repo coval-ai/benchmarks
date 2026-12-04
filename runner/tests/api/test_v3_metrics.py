@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import psycopg
@@ -15,7 +16,13 @@ from coval_bench.api.routers import v3_metrics
 from coval_bench.config import Settings
 from coval_bench.s2s.conditions import condition_for
 from coval_bench.s2s.scenario_map import DAILY_ANCHOR, DAILY_JUDGE
-from tests.api.conftest import COVAL_ORG, _make_db_url, bearer
+from tests.api.conftest import (
+    COVAL_ORG,
+    GOOGLE_ADMIN_EMAIL,
+    _make_db_url,
+    bearer,
+    mint_google_token,
+)
 
 URL = "/v3/metrics"
 ACME_ORG = "org_acme"
@@ -238,3 +245,36 @@ async def test_a_collected_change_starts_the_sync(
 
     await client.patch(f"{URL}/V2V", json={"collected": False}, headers=_staff())
     assert len(started) == 1
+
+
+def _google(**claims: Any) -> dict[str, str]:
+    return {"Authorization": f"Bearer {mint_google_token(**claims)}"}
+
+
+@pytest.fixture
+def google_admins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ADMIN_GOOGLE_EMAILS", json.dumps([GOOGLE_ADMIN_EMAIL]))
+
+
+async def test_a_google_admin_is_staff(google_admins: None, client: AsyncClient) -> None:
+    assert (await _listed(client, _google()))["TTFA"]["collected"] is True
+
+    response = await client.patch(f"{URL}/TTFA", json={"visibility": "coval"}, headers=_google())
+
+    assert response.status_code == 200
+    assert response.json()["visibility"] == "coval"
+    assert "TTFA" not in await _listed(client, None)
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [{"email": "stranger@test.example.com"}, {"aud": "another-client"}, {"email_verified": False}],
+)
+async def test_any_other_google_token_gets_the_public_view(
+    google_admins: None, client: AsyncClient, claims: dict[str, Any]
+) -> None:
+    headers = _google(**claims)
+
+    assert (await _listed(client, headers))["TTFA"]["collected"] is None
+    response = await client.patch(f"{URL}/TTFA", json={"visibility": "coval"}, headers=headers)
+    assert response.status_code == 403
