@@ -60,7 +60,7 @@ def started(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, li
     monkeypatch.setattr(admin_runs, "start_corral", _start)
     monkeypatch.setattr(admin_runs, "read_scenario_map", lambda uri: _MAP)
     monkeypatch.setattr(admin_runs, "running_execution", lambda job, model, test_set: None)
-    monkeypatch.setattr(admin_runs, "catalog_models", lambda: None)
+    monkeypatch.setattr(admin_runs, "runnable_models", lambda uri: None)
     return starts
 
 
@@ -379,7 +379,7 @@ async def test_a_check_that_fails_starts_nothing(
 async def test_a_model_outside_the_harness_catalog_is_not_found(
     client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/base-1"}))
+    monkeypatch.setattr(admin_runs, "runnable_models", lambda uri: frozenset({"acme/base-1"}))
     response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
     assert response.status_code == 404
     assert response.json()["detail"] == (
@@ -391,7 +391,7 @@ async def test_a_model_outside_the_harness_catalog_is_not_found(
 async def test_force_starts_a_model_outside_the_harness_catalog(
     client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/base-1"}))
+    monkeypatch.setattr(admin_runs, "runnable_models", lambda uri: frozenset({"acme/base-1"}))
     response = await _start_run(
         client, model_id=await _model(client), test_set="desk.v1", force=True
     )
@@ -402,7 +402,7 @@ async def test_force_starts_a_model_outside_the_harness_catalog(
 async def test_a_model_in_the_harness_catalog_starts(
     client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(admin_runs, "catalog_models", lambda: frozenset({"acme/talk-2"}))
+    monkeypatch.setattr(admin_runs, "runnable_models", lambda uri: frozenset({"acme/talk-2"}))
     response = await _start_run(client, model_id=await _model(client), test_set="desk.v1")
     assert response.status_code == 202
     assert len(started) == 1

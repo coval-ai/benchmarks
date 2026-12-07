@@ -28,7 +28,7 @@ from coval_bench.db.registry_store import RegistryStore
 from coval_bench.registries import Benchmark
 from coval_bench.s2s.corral_start import (
     CorralStartError,
-    catalog_models,
+    runnable_models,
     running_execution,
     start_corral,
 )
@@ -122,7 +122,7 @@ async def start_admin_run(
     except CannotStart as exc:
         raise HTTPException(422, str(exc)) from exc
     if not body.force:
-        catalog = await asyncio.to_thread(catalog_models)
+        catalog = await asyncio.to_thread(runnable_models, settings.listed_models_uri.strip())
         if catalog is not None and start.model not in catalog:
             raise HTTPException(
                 404, f"Corral's catalog has no {start.model}; pass force to start it anyway"
