@@ -1922,7 +1922,7 @@ export interface components {
              */
             visibility: "public" | "partner" | "coval";
             /** Collected */
-            collected?: boolean | null;
+            collected: boolean;
             /** Arena Enabled */
             arena_enabled?: boolean | null;
             /** Voice */
