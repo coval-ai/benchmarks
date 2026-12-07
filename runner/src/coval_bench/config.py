@@ -206,6 +206,7 @@ class Settings(BaseSettings):
     meta_api_key: SecretStr | None = None
     krisp_api_key: SecretStr | None = None
     saidwire_api_key: SecretStr | None = None
+    deepinfra_api_key: SecretStr | None = None
     aircaps_api_key: SecretStr | None = None
     polyai_owl_api_key: SecretStr | None = None
     avartha_api_key: SecretStr | None = None
