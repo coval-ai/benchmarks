@@ -36,6 +36,8 @@ VALID_VOICES = (
     "aai-cameron",
     "aai-nancy",
     "aai-carrie",
+    "aai-kyla",
+    "aai-austin",
 )
 _VOICE_UUID = re.compile(r"^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$")
 SAMPLE_RATE = 24000
