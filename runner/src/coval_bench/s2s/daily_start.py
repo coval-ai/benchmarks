@@ -26,8 +26,8 @@ from coval_bench.registries import Benchmark
 from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.s2s.corral_start import (
     CorralStartError,
-    catalog_models,
     executions,
+    runnable_models,
     start_corral,
 )
 from coval_bench.s2s.run_plan import RunPlan, run_plan
@@ -239,7 +239,7 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_r
     except (ValueError, RuntimeError, OSError, psycopg.Error, GoogleAPIError, GoogleAuthError) as e:
         logger.error("RUN_FAILED", error=str(e))
         raise click.ClickException(str(e)) from e
-    catalog = catalog_models()
+    catalog = runnable_models(settings.listed_models_uri.strip())
     if catalog is None:
         logger.warning("s2s_daily_catalog_unavailable")
     runs, skipped = planned_runs(models, plans, catalog)

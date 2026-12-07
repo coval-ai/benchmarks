@@ -319,7 +319,7 @@ def command(monkeypatch: pytest.MonkeyPatch, cloud_run: dict[str, Any]) -> dict[
     monkeypatch.setattr(module, "get_settings", lambda: settings)
     monkeypatch.setattr(module, "configure_logging", lambda level: None)
     monkeypatch.setattr(module, "read_scenario_map", lambda uri: _MAP)
-    monkeypatch.setattr(module, "catalog_models", lambda: None)
+    monkeypatch.setattr(module, "runnable_models", lambda uri: None)
     monkeypatch.setattr(module, "_collected", _collected)
     monkeypatch.setattr(module, "POLL_S", 0.0)
     return cloud_run

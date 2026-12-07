@@ -15,6 +15,7 @@ from coval_bench.s2s.corral_start import (
     CorralStartError,
     catalog_models,
     corral_args,
+    runnable_models,
     running_execution,
     start_corral,
 )
@@ -320,6 +321,46 @@ def test_an_unreadable_catalog_is_none(
 
     monkeypatch.setattr(httpx, "get", _get)
     assert catalog_models() is None
+
+
+_LISTED = {
+    "s2s": [
+        {"provider": "hush", "name": "quiet-1", "registry": {"architecture": "speech-to-speech"}}
+    ]
+}
+
+
+def _public(monkeypatch: pytest.MonkeyPatch, models: frozenset[str] | None) -> None:
+    monkeypatch.setattr(corral_start, "catalog_models", lambda: models)
+
+
+def test_runnable_models_are_the_catalog_plus_the_private_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _public(monkeypatch, frozenset({"acme/talk-2"}))
+    monkeypatch.setattr("coval_bench.gcs.read_json", lambda bucket, key: _LISTED)
+    assert runnable_models("gs://b/list.json") == frozenset({"acme/talk-2", "hush/quiet-1"})
+
+
+def test_no_private_list_set_leaves_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    _public(monkeypatch, frozenset({"acme/talk-2"}))
+    assert runnable_models("") == frozenset({"acme/talk-2"})
+
+
+@pytest.mark.parametrize("found", [None, {"no": "list"}])
+def test_an_unreadable_private_list_skips_the_check(
+    monkeypatch: pytest.MonkeyPatch, found: Any
+) -> None:
+    _public(monkeypatch, frozenset({"acme/talk-2"}))
+    monkeypatch.setattr("coval_bench.gcs.read_json", lambda bucket, key: found)
+    assert runnable_models("gs://b/list.json") is None
+
+
+def test_an_unreadable_catalog_skips_the_check_without_reading_the_private_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _public(monkeypatch, None)
+    assert runnable_models("gs://b/list.json") is None
 
 
 def test_an_unfinished_run_on_a_later_page_is_found(monkeypatch: pytest.MonkeyPatch) -> None:
