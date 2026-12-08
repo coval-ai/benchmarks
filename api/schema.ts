@@ -617,7 +617,7 @@ export interface paths {
          *
          *     ``failed_count`` counts provider-side failures only and is per model, so it repeats
          *     on each of the model's rows. A model with only failures has rows with no percentiles,
-         *     unless it isn't collected: then it has none.
+         *     unless its latency switch is off: then it has none.
          *
          *     TTS has two more metrics, the parts of TTFA: ``TTFALeadingSilence`` is the silence at
          *     the start of the audio and ``TTFARoundtrip`` is the rest. They cover only the probes
@@ -1106,11 +1106,12 @@ export interface components {
              * @default true
              */
             arena_enabled: boolean;
-            /**
-             * Collected
-             * @default true
-             */
-            collected: boolean;
+            /** Latency */
+            latency?: boolean | null;
+            /** Quality */
+            quality?: boolean | null;
+            /** Collected */
+            collected?: boolean | null;
             /** Visibility */
             visibility?: ("public" | "partner" | "coval") | null;
             /**
@@ -1187,6 +1188,10 @@ export interface components {
             region?: ("us" | "eu" | "asia") | null;
             /** Arena Enabled */
             arena_enabled: boolean;
+            /** Latency */
+            latency: boolean;
+            /** Quality */
+            quality: boolean;
             /** Collected */
             collected: boolean;
             /**
@@ -1249,6 +1254,10 @@ export interface components {
             region?: ("us" | "eu" | "asia") | null;
             /** Arena Enabled */
             arena_enabled?: boolean | null;
+            /** Latency */
+            latency?: boolean | null;
+            /** Quality */
+            quality?: boolean | null;
             /** Collected */
             collected?: boolean | null;
             /** Visibility */
@@ -1316,6 +1325,8 @@ export interface components {
         /**
          * AdminRunCreate
          * @description One run to start. A list left out means everything the test set lists.
+         *
+         *     ``sample`` is how many test cases to run; left out runs them all.
          */
         AdminRunCreate: {
             /** Model Id */
@@ -1326,6 +1337,8 @@ export interface components {
             personas?: string[] | null;
             /** Metrics */
             metrics?: string[] | null;
+            /** Sample */
+            sample?: number | null;
             /**
              * Force
              * @default false
@@ -1770,6 +1783,9 @@ export interface components {
         /**
          * ModelCreate
          * @description POST body for /v3/models. The defaults land the model unpublished.
+         *
+         *     ``latency`` puts it in the latency probe and ``quality`` in the quality runs; a
+         *     switch left out is on. ``collected`` is the older way to set both.
          */
         ModelCreate: {
             modality: components["schemas"]["Benchmark"];
@@ -1802,11 +1818,12 @@ export interface components {
              * @default true
              */
             arena_enabled: boolean;
-            /**
-             * Collected
-             * @default true
-             */
-            collected: boolean;
+            /** Latency */
+            latency?: boolean | null;
+            /** Quality */
+            quality?: boolean | null;
+            /** Collected */
+            collected?: boolean | null;
             /**
              * Visibility
              * @default partner
@@ -1892,6 +1909,10 @@ export interface components {
              * @enum {string}
              */
             visibility: "public" | "partner" | "coval";
+            /** Latency */
+            latency: boolean;
+            /** Quality */
+            quality: boolean;
             /** Collected */
             collected: boolean;
             /** Arena Enabled */
@@ -1911,6 +1932,8 @@ export interface components {
          *
          *     ``color`` null returns the model to the site's built-in palette; ``display_name``
          *     null returns it to the site's built-in label. ``version`` only moves up by one.
+         *     ``collected`` is the older way to set ``latency`` and ``quality`` together, and is
+         *     only read when it differs from the model's.
          *     ``price_usd`` is per hour of audio for STT and per 1M characters for TTS; null clears it.
          */
         ModelPatch: {
@@ -1932,6 +1955,10 @@ export interface components {
             region?: ("us" | "eu" | "asia") | null;
             /** Arena Enabled */
             arena_enabled?: boolean | null;
+            /** Latency */
+            latency?: boolean | null;
+            /** Quality */
+            quality?: boolean | null;
             /** Collected */
             collected?: boolean | null;
             /** Visibility */
