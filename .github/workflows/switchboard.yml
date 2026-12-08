@@ -72,7 +72,9 @@ jobs:
           app-id: ${{ secrets.RELEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: coval-ai
-          repositories: ci-cd-switchboard
+          repositories: |
+            benchmarks-web
+            ci-cd-switchboard
 
       - name: Checkout Switchboard
         if: steps.app_token.outputs.token != ''
@@ -96,6 +98,7 @@ jobs:
         with:
           resolve: "true"
           switchboard-repo: benchmarks
+          github-token: ${{ steps.app_token.outputs.token }}
           dispatch-default: runner/pyproject.toml
           manual-json: ${{ github.event.inputs.changed_files_json }}
           event: ${{ github.workspace }}/switchboard/event.json
@@ -145,9 +148,59 @@ jobs:
       ref: ${{ needs.plan.outputs.checkout_ref }}
     secrets: inherit
 
+  generated_artifact_contracts:
+    name: Generated Artifact Contracts
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.selected_check_ids || '[]'), 'benchmarks-api-type-compat')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Generate token for Switchboard
+        id: app_token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: coval-ai
+          repositories: |
+            benchmarks-web
+            ci-cd-switchboard
+
+      - name: Checkout benchmarks
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout Switchboard
+        uses: actions/checkout@v7
+        with:
+          repository: coval-ai/ci-cd-switchboard
+          ref: main
+          token: ${{ steps.app_token.outputs.token }}
+          path: switchboard-src
+          persist-credentials: false
+
+      - name: Download Switchboard plan
+        uses: actions/download-artifact@v6
+        with:
+          name: switchboard-plan-benchmarks
+          path: switchboard-artifacts
+
+      - name: Validate benchmarks-web against the candidate API types
+        uses: ./switchboard-src/.github/actions/switchboard-generated-artifact-validate
+        with:
+          plan: ${{ github.workspace }}/switchboard-artifacts/switchboard-plan.json
+          github-token: ${{ steps.app_token.outputs.token }}
+          check-id: benchmarks-api-type-compat
+
   switchboard_gate:
     name: Switchboard Gate
-    needs: [plan, runner_ci]
+    needs: [plan, runner_ci, generated_artifact_contracts]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -157,6 +210,8 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           RUNNER_RESULT: ${{ needs.runner_ci.result }}
           RUN_RUNNER_CI: ${{ needs.plan.outputs.run_runner_ci }}
+          CONTRACTS_RESULT: ${{ needs.generated_artifact_contracts.result }}
+          RUN_CONTRACTS: ${{ contains(fromJSON(needs.plan.outputs.selected_check_ids || '[]'), 'benchmarks-api-type-compat') }}
           SELECTED_CHECK_IDS: ${{ needs.plan.outputs.selected_check_ids }}
         run: |
           set -euo pipefail
@@ -172,11 +227,17 @@ jobs:
             failed=true
           fi
 
+          if [ "$RUN_CONTRACTS" = "true" ] && [ "$CONTRACTS_RESULT" != "success" ]; then
+            echo "::error::Generated artifact contracts were selected but finished with result ${CONTRACTS_RESULT}."
+            failed=true
+          fi
+
           {
             echo "## Switchboard gate"
             echo ""
             echo "- Selected check ids: ${SELECTED_CHECK_IDS:-[]}"
             echo "- Runner CI adapter: ${RUNNER_RESULT}"
+            echo "- Generated artifact contracts: ${CONTRACTS_RESULT}"
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$failed" = "true" ]; then
