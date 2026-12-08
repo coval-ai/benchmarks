@@ -9,8 +9,6 @@ from dataclasses import dataclass
 
 from pydantic import BaseModel, ValidationError
 
-JUDGE = "judge"
-
 
 class _Agent(BaseModel, frozen=True):
     registry_model: str

@@ -88,9 +88,15 @@ def test_a_run_that_cannot_be_stored_is_refused() -> None:
         run_start(_RECORD, _plan("interruption-yield.v1"), collected=off)
 
 
-def test_the_judge_off_refuses_a_run_stored_with_it() -> None:
+def test_the_judge_can_be_off_where_call_length_anchors_the_run() -> None:
     off = _without(Metric.WORKFLOW_ADHERENCE)
-    with pytest.raises(CannotStart, match="only stored with its judge metric"):
+    run = run_start(_RECORD, _plan("workflow-bank.v1"), collected=off)
+    assert run.metrics == ("latency", "call_length")
+
+
+def test_the_anchor_off_refuses_the_run() -> None:
+    off = _without(Metric.CALL_LENGTH)
+    with pytest.raises(CannotStart, match="only stored with call_length, which is switched off"):
         run_start(_RECORD, _plan("workflow-bank.v1"), collected=off)
 
 

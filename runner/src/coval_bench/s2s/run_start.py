@@ -13,7 +13,7 @@ from coval_bench.registries.metrics import active_metrics
 from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.s2s.conditions import CONDITIONS, Condition, scenario_dataset_id
 from coval_bench.s2s.corral_start import corral_args
-from coval_bench.s2s.run_plan import JUDGE, RunPlan
+from coval_bench.s2s.run_plan import RunPlan
 from coval_bench.s2s.scenario_map import metric_codes
 
 
@@ -106,8 +106,6 @@ def run_start(
         metrics = [name for name in plan.metrics if name not in off]
         if not metrics:
             raise CannotStart(f"every metric {plan.test_set} lists is switched off")
-    if metrics is not None and JUDGE in plan.metrics and JUDGE not in metrics:
-        raise CannotStart(f"{plan.test_set} runs are only stored with its {JUDGE} metric")
     model, prompt_from = _corral_model(plan, record.provider, record.model)
     args = corral_args(
         model=model,
