@@ -564,7 +564,7 @@ export interface paths {
          * @description The companies behind the models the caller may see, in slug order.
          *
          *     A company is listed when it serves or makes a model the caller sees, so one whose
-         *     models are all unpublished stays unlisted. A company's org always sees its own, and
+         *     models are all unpublished or retired stays unlisted. A company's org always sees its own, and
          *     coval staff see every company with its Clerk org and who last changed it.
          */
         get: operations["get_companies_v3_companies_get"];
@@ -835,6 +835,26 @@ export interface paths {
         get: operations["get_quality_v3__modality__quality_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/s2s/simulations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enqueue Simulation
+         * @description Queue one simulation for fetching. Sending one that's still queued does nothing.
+         */
+        post: operations["enqueue_simulation_v3_s2s_simulations_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2407,6 +2427,29 @@ export interface components {
             error_sum?: number | null;
             /** Reference Word Sum */
             reference_word_sum?: number | null;
+        };
+        /**
+         * Simulation
+         * @description One simulation Corral started on Coval.
+         */
+        Simulation: {
+            /** Simulation Id */
+            simulation_id: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Test Set */
+            test_set: string;
+            /** Test Case */
+            test_case: string;
+            /** Persona */
+            persona: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
         };
         /**
          * Source
@@ -4519,6 +4562,39 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_simulation_v3_s2s_simulations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Simulation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
