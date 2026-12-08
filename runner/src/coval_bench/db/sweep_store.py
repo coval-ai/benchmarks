@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -82,6 +82,25 @@ _INSERT_SCORE = """
     INSERT INTO benchmarks_v2.sweep_scores
       (sweep_result_id, metric, metric_version, errors, reference_units)
     VALUES (%s, %s, %s, %s, %s)
+"""
+
+_OUTDATED = """
+    SELECT r.id AS result_id, s.dataset_id, r.sample_id, r.transcript
+    FROM benchmarks_v2.sweep_results r
+    JOIN benchmarks_v2.sweeps s ON s.id = r.sweep_id
+    JOIN unnest(%(dataset_ids)s::text[], %(dataset_versions)s::text[])
+      AS d(dataset_id, dataset_version) USING (dataset_id, dataset_version)
+    WHERE r.transcript IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM benchmarks_v2.sweep_scores sc
+        WHERE sc.sweep_result_id = r.id AND sc.metric = %(metric)s
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM benchmarks_v2.sweep_scores sc
+        WHERE sc.sweep_result_id = r.id AND sc.metric = %(metric)s
+          AND sc.metric_version = %(metric_version)s
+      )
+    ORDER BY r.id
 """
 
 _COMPLETE = """
@@ -194,6 +213,35 @@ async def store_score(pool: Pool, result_id: int, score: Score) -> None:
     params = (result_id, score.metric, score.metric_version, score.errors, score.reference_units)
     async with pool.connection() as conn:
         await conn.execute(_INSERT_SCORE, params)
+
+
+async def outdated_results(
+    pool: Pool, *, metric: str, metric_version: str, datasets: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """The results whose only *metric* scores are from another version.
+
+    *datasets* maps a dataset id to the version to look at; sweeps of any other version
+    are left out.
+    """
+    params = {
+        "metric": metric,
+        "metric_version": metric_version,
+        "dataset_ids": list(datasets),
+        "dataset_versions": list(datasets.values()),
+    }
+    async with pool.connection() as conn:
+        rows: list[dict[str, Any]] = await (await conn.execute(_OUTDATED, params)).fetchall()
+    return rows
+
+
+async def store_scores(pool: Pool, scores: Sequence[tuple[int, Score]]) -> None:
+    """Store a (result id, score) batch, all of it or none."""
+    params = [
+        (result_id, score.metric, score.metric_version, score.errors, score.reference_units)
+        for result_id, score in scores
+    ]
+    async with pool.connection() as conn, conn.transaction(), conn.cursor() as cur:
+        await cur.executemany(_INSERT_SCORE, params)
 
 
 async def complete_sweep(pool: Pool, sweep_id: int) -> bool:

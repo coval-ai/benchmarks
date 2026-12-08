@@ -22,7 +22,7 @@ kept in the artifact bucket.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -39,16 +39,19 @@ from coval_bench.db.conn import lifespan_pool
 from coval_bench.db.model_lock import model_claim, model_lock, model_lock_key
 from coval_bench.db.registry_store import RegistryStore, _registered
 from coval_bench.db.sweep_store import (
+    Pool,
     Score,
     Sweep,
     Timings,
     complete_sweep,
     open_sweeps,
+    outdated_results,
     queued_count,
     queued_items,
     record_failure,
     store_result,
     store_score,
+    store_scores,
     unfinished_sweeps,
 )
 from coval_bench.metrics import compute_ttfs, compute_wer
@@ -143,6 +146,42 @@ def _wer_score(reference: str, transcript: str) -> Score:
         errors=wer.substitutions + wer.deletions + wer.insertions,
         reference_units=wer.reference_words,
     )
+
+
+def _references(kind: Kind, manifest: Manifest) -> dict[str, str]:
+    if kind == "stt":
+        return {item.sample_id or item.path: item.transcript for item in _stt_items(manifest)}
+    prompts = cast("list[TTSManifestItem]", manifest.items)
+    return {prompt.testcase_id: prompt.spoken_reference or prompt.transcript for prompt in prompts}
+
+
+async def _rescore(kind: Kind, pool: Pool, manifests: Mapping[str, Manifest]) -> None:
+    """Score again the stored transcripts whose WER is from another ``NORM_VERSION``.
+
+    The new scores are stored together, next to the old ones.
+    """
+    rows = await outdated_results(
+        pool,
+        metric=Metric.WER,
+        metric_version=NORM_VERSION,
+        datasets={dataset_id: manifest.version for dataset_id, manifest in manifests.items()},
+    )
+    if not rows:
+        return
+    references = {
+        dataset_id: _references(kind, manifest) for dataset_id, manifest in manifests.items()
+    }
+    await store_scores(
+        pool,
+        [
+            (
+                row["result_id"],
+                _wer_score(references[row["dataset_id"]][row["sample_id"]], row["transcript"]),
+            )
+            for row in rows
+        ],
+    )
+    logger.info("sweep_results_rescored", kind=kind, results=len(rows))
 
 
 async def _run_stt(
@@ -430,7 +469,8 @@ async def run_sweeps(
     """Open any missing sweeps for the collected shared *kind* models, then work on them.
 
     *only* names the models to sweep instead. A named model is swept even if it is on a
-    dedicated endpoint or isn't collected.
+    dedicated endpoint or isn't collected. A run that names none first scores again any
+    stored transcript whose WER is from another ``NORM_VERSION``.
     """
     benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
     datasets = SWEEP_STT_DATASETS if kind == "stt" else SWEEP_TTS_DATASETS
@@ -446,6 +486,8 @@ async def run_sweeps(
         entries = {ids[(m.provider, m.model)]: m for m in models}
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}
         summary.models = len(models)
+        if only is None:
+            await _rescore(kind, pool, manifests)
         summary.opened = await open_sweeps(
             pool,
             [
