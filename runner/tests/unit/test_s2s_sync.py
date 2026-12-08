@@ -215,7 +215,8 @@ def _row(provider: str, model: str, *, collected: bool) -> RegisteredModel:
         benchmark=Benchmark.S2S,
         provider=provider,
         model=model,
-        collected=collected,
+        latency=collected,
+        quality=collected,
         visibility="public",
     )
 

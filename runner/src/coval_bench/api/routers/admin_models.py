@@ -87,6 +87,14 @@ def _level(published: bool) -> Visibility:
     return "public" if published else "partner"
 
 
+def with_switches(fields: dict[str, Any]) -> dict[str, Any]:
+    """*fields* with the older ``collected`` spelled as the two switches it sets."""
+    collected = fields.pop("collected", None)
+    if collected is not None:
+        fields["latency"] = fields["quality"] = collected
+    return fields
+
+
 def _implemented_providers(modality: Benchmark) -> frozenset[str] | None:
     """Provider names with code for *modality*, or ``None`` when any name is fine."""
     if modality is Benchmark.STT:
@@ -187,7 +195,10 @@ async def create_admin_model(
     never_shared(response)
     store = RegistryStore(pool)
     new = NewModel.model_validate(
-        {**body.model_dump(), "visibility": body.visibility or _level(body.published)}
+        {
+            **with_switches(body.model_dump(exclude_unset=True)),
+            "visibility": body.visibility or _level(body.published),
+        }
     )
     record = await create_model(
         new, store, settings, user_id=admin.user_id, org_id=None, email=admin.email
@@ -309,6 +320,9 @@ async def update_model(
     published = changes.pop("published", None)
     if published is not None and published != (current.visibility == "public"):
         changes.setdefault("visibility", _level(published))
+    if changes.get("collected") == current.collected:
+        del changes["collected"]
+    changes = with_switches(changes)
     candidate = ModelRecord.model_validate({**current.model_dump(), **changes})
     await _validate_model(candidate, store)
     try:

@@ -22,7 +22,8 @@ def test_registered_model_defaults() -> None:
         benchmark=Benchmark.STT,
         provider="deepgram",
         model="nova-3",
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="public",
     )
     assert m.voice is None

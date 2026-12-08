@@ -162,7 +162,7 @@ def tts_smoke(provider: str, model: str, voice: str, text: str) -> None:
     "--only",
     "selectors",
     multiple=True,
-    help="provider/model to probe (repeatable). Defaults to every collected shared model.",
+    help="provider/model to probe (repeatable). Defaults to every shared model with latency on.",
 )
 def probe_latency(kind: Literal["stt", "tts"], selectors: tuple[str, ...]) -> None:
     """Send every model the same short input once and store the timings.
@@ -193,8 +193,8 @@ def probe_latency(kind: Literal["stt", "tts"], selectors: tuple[str, ...]) -> No
     "--only",
     "selectors",
     multiple=True,
-    help="provider/model to sweep (repeatable), whether or not it is shared or collected. "
-    "Defaults to every collected shared model.",
+    help="provider/model to sweep (repeatable), whether or not it is shared or has quality on. "
+    "Defaults to every shared model with quality on.",
 )
 @click.option(
     "--max-minutes",

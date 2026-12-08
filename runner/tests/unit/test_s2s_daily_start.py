@@ -93,7 +93,7 @@ _BUSY = [_listed("a", _OTHER), _listed("b", _OTHER)]
 def test_only_collected_native_s2s_models_run_daily() -> None:
     records = [
         _record("zeta", 1),
-        _record("off", 2, collected=False),
+        _record("off", 2, latency=False, quality=False),
         _record("cascade", 3, architecture="cascaded"),
         _record("phone", 4, orchestration="platform"),
         _record("words", 5, modality="STT", architecture=None),

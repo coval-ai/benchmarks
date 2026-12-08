@@ -54,7 +54,8 @@ def test_a_single_connection_provider_shares_one_lock_across_its_models() -> Non
             benchmark=Benchmark.STT,
             provider="acme",
             model=model,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="public",
         )
         return model_lock_key(entry, provider_cls)

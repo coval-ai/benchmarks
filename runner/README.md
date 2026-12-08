@@ -43,7 +43,7 @@ docker compose up -d db          # Postgres on :5432
 docker compose run --rm migrate  # alembic upgrade head
 docker compose up -d api         # FastAPI on http://localhost:8000
 
-# Probe every collected TTS model once (writes to the local Postgres):
+# Probe every TTS model with latency on once (writes to the local Postgres):
 docker compose run --rm runner probe-latency --kind tts
 
 # Probe one TTS provider without DB writes:

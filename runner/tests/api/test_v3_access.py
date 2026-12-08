@@ -41,7 +41,8 @@ def _unpublished(provider: str, model: str) -> RegisteredModel:
         benchmark=Benchmark.STT,
         provider=provider,
         model=model,
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="partner",
     )
 
@@ -92,7 +93,8 @@ async def test_a_coval_level_model_is_hidden_from_its_own_company(
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model=EA_MODEL,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="coval",
         ),
     )
@@ -112,7 +114,8 @@ async def test_a_models_level_is_not_taken_from_its_namesake_in_another_modality
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model="omni",
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="coval",
         ),
         RegisteredModel(
@@ -120,7 +123,8 @@ async def test_a_models_level_is_not_taken_from_its_namesake_in_another_modality
             provider=EA_PROVIDER,
             model="omni",
             voice="v",
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="public",
         ),
     )
@@ -142,7 +146,8 @@ async def test_a_partner_level_metric_shows_on_public_models_and_the_callers_own
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model=EA_MODEL,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="public",
         ),
     )

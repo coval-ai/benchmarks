@@ -217,7 +217,7 @@ def test_update_from_a_stale_row_raises(registry_pg: psycopg.Connection[Any]) ->
         with pytest.raises(StaleEdit) as exc:
             await store.update_model(
                 created.id,
-                {"collected": False},
+                {"quality": False},
                 expected_updated_at=created.updated_at,
                 **_EDITOR,
             )

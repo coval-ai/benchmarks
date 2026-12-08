@@ -54,7 +54,8 @@ def early_access_registry(postgresql: Any) -> None:
                 benchmark=Benchmark.STT,
                 provider=_EA_PROVIDER,
                 model=model,
-                collected=True,
+                latency=True,
+                quality=True,
                 visibility="partner",
             )
             for model in (_EA_MODEL, EA_MODEL_OTHER)

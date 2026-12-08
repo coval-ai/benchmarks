@@ -31,7 +31,8 @@ PHONELY = RegisteredModel(
     benchmark=Benchmark.LLM,
     provider="phonely",
     model="phonely-agent",
-    collected=True,
+    latency=True,
+    quality=True,
     visibility="partner",
 )
 DEFINITION = CovalTextAgentDefinition(
@@ -357,7 +358,7 @@ def test_cli_syncs_completed_runs_into_the_database(monkeypatch: pytest.MonkeyPa
     fetch.assert_called_once()
     assert fetch.call_args.kwargs["llm_agent_ids"] == {"phonely": agent_id}
 
-    paused = PHONELY.model_copy(update={"collected": False})
+    paused = PHONELY.model_copy(update={"latency": False, "quality": False})
     monkeypatch.setattr(coval_agent, "load_llm_models", lambda _settings: [paused])
     fetch.reset_mock()
     applied = CliRunner().invoke(sync_llm, [])

@@ -34,7 +34,8 @@ def _tts(name: str) -> RegisteredModel:
             Voice(id=f"{name}-f", gender=Gender.FEMALE),
             Voice(id=f"{name}-m", gender=Gender.MALE),
         ),
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="public",
     )
 

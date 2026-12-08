@@ -25,14 +25,20 @@ def _arena_tts(provider: str, model: str) -> RegisteredModel:
             Voice(id=f"{model}-f", gender=Gender.FEMALE, name="F", accent="en-US"),
             Voice(id=f"{model}-m", gender=Gender.MALE, name="M", accent="en-US"),
         ),
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="public",
     )
 
 
 TEST_ROSTER: list[RegisteredModel] = [
     RegisteredModel(
-        benchmark=Benchmark.STT, provider="seed", model="stt", collected=True, visibility="public"
+        benchmark=Benchmark.STT,
+        provider="seed",
+        model="stt",
+        latency=True,
+        quality=True,
+        visibility="public",
     ),
     _arena_tts("seed", "tts-a"),
     _arena_tts("seed-b", "tts-b"),

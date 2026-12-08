@@ -14,7 +14,12 @@ from starlette.requests import Request
 
 from coval_bench.api.deps import get_pool, get_settings
 from coval_bench.api.ratelimit import limiter
-from coval_bench.api.routers.admin_models import create_model, etag, update_model
+from coval_bench.api.routers.admin_models import (
+    create_model,
+    etag,
+    update_model,
+    with_switches,
+)
 from coval_bench.api.schemas import (
     ErrorResponse,
     ModelCreate,
@@ -86,7 +91,7 @@ async def create(
     """Add a model. Coval staff only. The change is recorded against the caller's org."""
     org = writer(who)
     record = await create_model(
-        NewModel.model_validate(body.model_dump()),
+        NewModel.model_validate(with_switches(body.model_dump(exclude_unset=True))),
         RegistryStore(pool),
         settings,
         org_id=org,
