@@ -67,6 +67,7 @@ from coval_bench.api.routers import (
     v3_metrics,
     v3_models,
     v3_quality,
+    v3_s2s,
     v3_sweeps,
 )
 from coval_bench.config import Settings, get_settings
@@ -260,6 +261,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(v3_metrics.router, prefix=v3.PREFIX)
     app.include_router(v3_models.router, prefix=v3.PREFIX)
     app.include_router(v3_quality.router, prefix=v3.MODALITY_PREFIX, responses=v3.NO_MODALITY)
+    app.include_router(v3_s2s.router, prefix=v3.PREFIX)
     app.include_router(v3_sweeps.router, prefix=v3.MODALITY_PREFIX, responses=v3.NO_MODALITY)
     # Not under /v1 and not rate limited: an appliance the agents call, not
     # public read API. slowapi carries no default limit, so /mock and /llm are exempt
