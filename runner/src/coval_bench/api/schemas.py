@@ -526,8 +526,8 @@ class AdminModelsResponse(BaseModel):
 class ModelCreate(BaseModel):
     """POST body for /v3/models. The defaults land the model unpublished.
 
-    ``latency`` puts it in the latency probe and ``quality`` in the quality runs.
-    ``collected`` is the older way to set both.
+    ``latency`` puts it in the latency probe and ``quality`` in the quality runs; a
+    switch left out is on. ``collected`` is the older way to set both.
     """
 
     modality: Benchmark
@@ -541,8 +541,8 @@ class ModelCreate(BaseModel):
     on_prem: bool = False
     region: Literal["us", "eu", "asia"] | None = None
     arena_enabled: bool = True
-    latency: bool = True
-    quality: bool = True
+    latency: bool | None = None
+    quality: bool | None = None
     collected: bool | None = None
     visibility: Visibility = "partner"
     tags: list[str] = []
