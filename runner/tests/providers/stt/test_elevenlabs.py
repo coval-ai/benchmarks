@@ -100,9 +100,10 @@ async def test_elevenlabs_falls_back_to_last_partial(
 
 def test_build_websocket_url(stt_settings: Settings) -> None:
     url = ElevenLabsSTTProvider(stt_settings)._ws_url(16000)
-    assert "elevenlabs.io" in url
-    assert "scribe_v2_realtime" in url
-    assert "audio_format=pcm_16000" in url
+    assert url == (
+        "wss://api.elevenlabs.io/v1/speech-to-text/realtime"
+        "?model_id=scribe_v2_realtime&audio_format=pcm_16000"
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -99,12 +99,20 @@ async def test_deepgram_default_success(stt_settings: Settings, audio_pcm_bytes:
 
 def test_build_websocket_url_nova3() -> None:
     p = make_provider("nova-3")
-    url = p._ws_url(16000)
-    assert "nova-3" in url
-    assert "api.deepgram.com" in url
     # Native silence endpointing disabled; we force the final via Finalize (TTFS parity).
-    assert "endpointing=false" in url
-    assert "filler_words=true" in url
+    assert p._ws_url(16000) == (
+        "wss://api.deepgram.com/v1/listen"
+        "?sample_rate=16000"
+        "&encoding=linear16"
+        "&channels=1"
+        "&interim_results=true"
+        "&vad_events=true"
+        "&no_delay=true"
+        "&punctuate=true"
+        "&filler_words=true"
+        "&endpointing=false"
+        "&model=nova-3"
+    )
 
 
 def test_build_websocket_url_flux() -> None:
