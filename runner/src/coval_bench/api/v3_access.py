@@ -6,9 +6,8 @@
 The proof is a bearer token: a Clerk session token, or a Clerk API key that an org
 owns. The coval org sees everything. An org set on a company sees that company's
 partner-level models, and partner-level metrics on that company's models. Anyone else
-gets the public view. A model with both switches off is retired and stays listed only
-while it is public; the admin routes still list it. Which org belongs to which company
-is read from the ``companies`` table on each request, so a change takes effect at once.
+gets the public view. Which org belongs to which company is read from the ``companies``
+table on each request, so a change takes effect at once.
 """
 
 from __future__ import annotations
