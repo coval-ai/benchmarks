@@ -323,6 +323,36 @@ async def test_a_clean_transcript_is_scored_and_a_failed_call_is_not(
     ]
 
 
+async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_version(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scores = """SELECT r.sample_id, s.metric_version, s.errors, s.reference_units
+                FROM benchmarks_v2.sweep_scores s
+                JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+                ORDER BY s.id"""
+    pool = await _pool_with_model(pg_conn)
+    try:
+        calls = _wire(
+            monkeypatch,
+            tmp_path,
+            pool,
+            {"ds-1": "1.0.0"},
+            lambda n: ("hello world", "hello")[n - 1],
+        )
+        await _run()
+        monkeypatch.setattr(sweep, "NORM_VERSION", "5")
+        await _run()
+        after_named = _query(pg_conn, scores)
+        for _ in range(2):
+            await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert calls == [1, 2]
+    assert after_named == [("s1", "4", 0, 2), ("s2", "4", 1, 2)]
+    assert _query(pg_conn, scores) == [*after_named, ("s1", "5", 0, 2), ("s2", "5", 1, 2)]
+
+
 async def test_a_run_out_of_time_leaves_the_rest_for_the_next_run(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
