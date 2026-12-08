@@ -48,14 +48,20 @@ def corral_args(
     personas: Sequence[str] | None = None,
     metrics: Sequence[str] | None = None,
     prompt_from: str | None = None,
+    sample: int | None = None,
 ) -> list[str]:
-    """Corral's arguments for one model on one test set; None means all the test set lists."""
+    """Corral's arguments for one model on one test set; None means all the test set lists.
+
+    ``sample`` is how many test cases to run; None runs them all.
+    """
     args = ["benchmark", "--assets", test_set, "--s2s", model]
     if prompt_from:
         args += ["--prompt-from", prompt_from]
     args += ["--personas", ",".join(personas) if personas else "all"]
     if metrics:
         args += ["--metrics", ",".join(metrics)]
+    if sample:
+        args += ["--sample", str(sample)]
     return args
 
 

@@ -223,6 +223,22 @@ async def test_metrics_can_leave_out_the_judge(
     assert started[0][1][-2:] == ["--metrics", "latency"]
 
 
+async def test_a_run_can_name_a_sample_size(
+    client: AsyncClient, started: list[tuple[str, list[str]]]
+) -> None:
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1", sample=1)
+    assert response.status_code == 202
+    assert started[0][1][-2:] == ["--sample", "1"]
+
+
+async def test_a_sample_size_below_one_is_refused(
+    client: AsyncClient, started: list[tuple[str, list[str]]]
+) -> None:
+    response = await _start_run(client, model_id=await _model(client), test_set="desk.v1", sample=0)
+    assert response.status_code == 422
+    assert started == []
+
+
 async def test_an_empty_list_is_refused(
     client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:

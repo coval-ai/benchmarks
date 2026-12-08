@@ -116,6 +116,11 @@ def test_args_default_to_every_persona_and_name_nothing_else() -> None:
     ]
 
 
+def test_args_name_a_sample_size() -> None:
+    args = corral_args(model="acme/talk-2", test_set="desk.v1", sample=1)
+    assert args[-2:] == ["--sample", "1"]
+
+
 def test_args_carry_what_was_named() -> None:
     args = corral_args(
         model="acme/new-1",

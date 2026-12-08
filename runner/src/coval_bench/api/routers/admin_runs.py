@@ -47,7 +47,10 @@ _MAP_TIMEOUT_S = 10.0
 
 
 class AdminRunCreate(BaseModel):
-    """One run to start. A list left out means everything the test set lists."""
+    """One run to start. A list left out means everything the test set lists.
+
+    ``sample`` is how many test cases to run; left out runs them all.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -55,6 +58,7 @@ class AdminRunCreate(BaseModel):
     test_set: str = Field(min_length=1)
     personas: list[str] | None = Field(default=None, min_length=1)
     metrics: list[str] | None = Field(default=None, min_length=1)
+    sample: int | None = Field(default=None, ge=1)
     force: bool = False
 
 
@@ -125,7 +129,12 @@ async def start_admin_run(
         except psycopg.Error as exc:
             raise HTTPException(503, "metrics are unavailable") from exc
         start = run_start(
-            record, plan, personas=body.personas, metrics=body.metrics, collected=collected
+            record,
+            plan,
+            personas=body.personas,
+            metrics=body.metrics,
+            collected=collected,
+            sample=body.sample,
         )
     except CannotStart as exc:
         raise HTTPException(422, str(exc)) from exc

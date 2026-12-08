@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -74,18 +74,21 @@ def planned_runs(
     plans: Sequence[RunPlan],
     catalog: frozenset[str] | None,
     collected: frozenset[str] | None = None,
+    samples: Mapping[str, int] | None = None,
 ) -> tuple[list[RunStart], list[dict[str, str]]]:
     """(runs to start, runs that cannot start with the reason), one per test set and model.
 
     ``collected`` is the metrics that are on; a run scores only those of its test set's.
+    ``samples`` is how many test cases a test set runs; one it leaves out runs them all.
     """
     runs: list[RunStart] = []
     skipped: list[dict[str, str]] = []
     for plan in plans:
+        sample = (samples or {}).get(plan.test_set)
         for record in models:
             name = f"{record.provider}/{record.model}"
             try:
-                run = run_start(record, plan, collected=collected)
+                run = run_start(record, plan, collected=collected, sample=sample)
             except CannotStart as exc:
                 skipped.append({"model": name, "test_set": plan.test_set, "reason": str(exc)})
                 continue
@@ -95,6 +98,19 @@ def planned_runs(
                 continue
             runs.append(run)
     return runs, skipped
+
+
+def sample_sizes(samples: Sequence[str], test_sets: Sequence[str]) -> dict[str, int]:
+    """Each ``TEST_SET=N`` as the test set and its size; one not being run is refused."""
+    sizes: dict[str, int] = {}
+    for sample in samples:
+        test_set, _, size = sample.rpartition("=")
+        if test_set not in test_sets or not size.isdecimal() or int(size) < 1:
+            raise click.ClickException(
+                f"--sample takes TEST_SET=N for a test set being run, with N at least 1: {sample}"
+            )
+        sizes[test_set] = int(size)
+    return sizes
 
 
 def _free_slot(
@@ -215,6 +231,13 @@ async def _collected(settings: Settings) -> tuple[list[ModelRecord], frozenset[s
     help="Scenario map test set to run, as name.version (repeatable).",
 )
 @click.option(
+    "--sample",
+    "samples",
+    multiple=True,
+    metavar="TEST_SET=N",
+    help="Run N test cases of this test set instead of all of them (repeatable).",
+)
+@click.option(
     "--at-once",
     default=2,
     show_default=True,
@@ -225,7 +248,9 @@ async def _collected(settings: Settings) -> tuple[list[ModelRecord], frozenset[s
 @click.option(
     "--dry-run", is_flag=True, default=False, help="Print what would start; start nothing."
 )
-def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_run: bool) -> None:
+def start_s2s_daily(
+    test_sets: tuple[str, ...], samples: tuple[str, ...], at_once: int, rerun: bool, dry_run: bool
+) -> None:
     """Start every collected S2S model on each test set, on the Corral job.
 
     A run that cannot start, is already going, or already ran today is skipped and
@@ -237,6 +262,7 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_r
     uri = settings.s2s_scenario_map_uri.strip()
     if not job or not uri:
         raise click.ClickException("CORRAL_JOB and S2S_SCENARIO_MAP_URI must both be set")
+    sizes = sample_sizes(samples, test_sets)
     try:
         raw = read_scenario_map(uri)
         plans: list[RunPlan] = []
@@ -252,7 +278,7 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_r
     catalog = runnable_models(settings.listed_models_uri.strip())
     if catalog is None:
         logger.warning("s2s_daily_catalog_unavailable")
-    runs, skipped = planned_runs(models, plans, catalog, collected)
+    runs, skipped = planned_runs(models, plans, catalog, collected, sizes)
     if dry_run:
         for run in runs:
             click.echo(json.dumps({"event": "would_start", "args": list(run.args)}))

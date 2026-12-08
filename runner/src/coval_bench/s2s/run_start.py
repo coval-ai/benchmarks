@@ -88,11 +88,13 @@ def run_start(
     personas: Sequence[str] | None = None,
     metrics: Sequence[str] | None = None,
     collected: Collection[str] | None = None,
+    sample: int | None = None,
 ) -> RunStart:
     """The run of ``record`` on ``plan``'s test set; a list left out means all it lists.
 
     ``collected`` is the codes of the metrics that are on: one that is off is left out,
-    and refused when named. None scores whatever is asked.
+    and refused when named. None scores whatever is asked. ``sample`` is how many test
+    cases to run; None runs them all.
     """
     check_model(record)
     _known("persona", personas, plan.personas, plan.test_set)
@@ -113,6 +115,7 @@ def run_start(
         personas=personas,
         metrics=metrics,
         prompt_from=prompt_from,
+        sample=sample,
     )
     return RunStart(
         model=model,

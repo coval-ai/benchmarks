@@ -67,6 +67,11 @@ def test_nothing_off_names_no_metrics() -> None:
     assert run.metrics == ("judge", "latency", "call_length")
 
 
+def test_a_sample_size_reaches_the_arguments() -> None:
+    run = run_start(_RECORD, _plan("workflow-bank.v1"), collected=_ALL_ON, sample=2)
+    assert run.args[-2:] == ("--sample", "2")
+
+
 def test_a_metric_that_is_off_is_left_out() -> None:
     run = run_start(_RECORD, _plan("workflow-bank.v1"), collected=_without(Metric.V2V))
     assert run.args[-2:] == ("--metrics", "judge,call_length")

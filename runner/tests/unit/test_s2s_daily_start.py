@@ -9,6 +9,7 @@ import json
 from datetime import UTC, datetime
 from typing import Any
 
+import click
 import pytest
 from click.testing import CliRunner
 
@@ -17,7 +18,13 @@ from coval_bench.db.registry_store import ModelRecord
 from coval_bench.registries import Metric
 from coval_bench.s2s import daily_start as module
 from coval_bench.s2s.corral_start import CorralStartError, Execution
-from coval_bench.s2s.daily_start import Started, daily_models, planned_runs, start_runs
+from coval_bench.s2s.daily_start import (
+    Started,
+    daily_models,
+    planned_runs,
+    sample_sizes,
+    start_runs,
+)
 from coval_bench.s2s.run_plan import RunPlan, run_plan
 from coval_bench.s2s.run_start import RunStart
 
@@ -103,6 +110,23 @@ def test_each_model_is_planned_on_each_test_set() -> None:
     ]
     assert runs[1].args[-4:] == ("--prompt-from", "acme/holder", "--personas", "all")
     assert skipped == []
+
+
+def test_only_the_test_set_given_a_size_is_sampled() -> None:
+    plans = [_plan("desk.v1"), _plan("desk.v3")]
+    runs, _ = planned_runs([_record("talk")], plans, None, samples={"desk.v3": 1})
+    assert "--sample" not in runs[0].args
+    assert runs[1].args[-2:] == ("--sample", "1")
+
+
+def test_sample_sizes_are_read_per_test_set() -> None:
+    assert sample_sizes(["desk.v3=2"], ["desk.v1", "desk.v3"]) == {"desk.v3": 2}
+
+
+@pytest.mark.parametrize("sample", ["desk.v2=1", "desk.v1=0", "desk.v1=many", "desk.v1"])
+def test_a_sample_size_that_makes_no_sense_is_refused(sample: str) -> None:
+    with pytest.raises(click.ClickException):
+        sample_sizes([sample], ["desk.v1"])
 
 
 def test_a_model_that_cannot_start_is_skipped_with_the_reason() -> None:
