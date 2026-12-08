@@ -317,9 +317,9 @@ async def test_a_clean_transcript_is_scored_and_a_failed_call_is_not(
            ORDER BY w.dataset_id, r.sample_id""",
     )
     assert scores == [
-        ("ds-1", "s1", "WER", "4", 0, 2),
-        ("ds-1", "s2", "WER", "4", 1, 2),
-        ("ds-2", "s2", "WER", "4", 0, 2),
+        ("ds-1", "s1", "WER", "5", 0, 2),
+        ("ds-1", "s2", "WER", "5", 1, 2),
+        ("ds-2", "s2", "WER", "5", 0, 2),
     ]
 
 
@@ -340,7 +340,7 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
             lambda n: ("hello world", "hello")[n - 1],
         )
         await _run()
-        monkeypatch.setattr(sweep, "NORM_VERSION", "5")
+        monkeypatch.setattr(sweep, "NORM_VERSION", "6")
         await _run()
         after_named = _query(pg_conn, scores)
         for _ in range(2):
@@ -349,8 +349,8 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
         await pool.close()
 
     assert calls == [1, 2]
-    assert after_named == [("s1", "4", 0, 2), ("s2", "4", 1, 2)]
-    assert _query(pg_conn, scores) == [*after_named, ("s1", "5", 0, 2), ("s2", "5", 1, 2)]
+    assert after_named == [("s1", "5", 0, 2), ("s2", "5", 1, 2)]
+    assert _query(pg_conn, scores) == [*after_named, ("s1", "6", 0, 2), ("s2", "6", 1, 2)]
 
 
 async def test_a_run_out_of_time_leaves_the_rest_for_the_next_run(

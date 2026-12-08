@@ -20,7 +20,7 @@ from whisper_normalizer.english import EnglishTextNormalizer
 # Bumped on any behavioural change to normalization; surfaced on ``WERResult``
 # so a result row can be attributed to the revision that produced it.
 # Documented in ``docs/methodology.md`` and ADR-021.
-NORM_VERSION: Literal["4"] = "4"
+NORM_VERSION: Literal["5"] = "5"
 
 # ---------------------------------------------------------------------------
 # Public data models
@@ -36,7 +36,7 @@ class WERResult(BaseModel):
     deletions: int
     insertions: int
     reference_words: int
-    norm_version: Literal["4"] = NORM_VERSION
+    norm_version: Literal["5"] = NORM_VERSION
 
     @property
     def error_counts(self) -> dict[str, int]:
@@ -57,32 +57,12 @@ _normalizer = EnglishTextNormalizer()
 _PARENTHESES = re.compile(r"[()]")
 _ELLIPSIS = re.compile(r"…|\.(?:\s*\.)+")
 _INITIALISM = re.compile(r"(?<![A-Za-z])(?:[A-Za-z]\.)+[A-Za-z]?(?![A-Za-z])")
-_APOSTROPHE_S = re.compile(r"\b([A-Za-z]+)'s\b(?!\s+(?:been|gone|got)\b)")
 _OCLOCK = re.compile(r"\s*\bo'?clock\b", re.IGNORECASE)
 _CLOCK_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
 _DOTTED_CLOCK_TIME = re.compile(
     r"(?<![$£€.\d])\b(\d{1,2})\.(\d{2})(?=\s*[ap]\.?\s?m\b)", re.IGNORECASE
 )
 _SPLIT_MERIDIEM = re.compile(r"(?<=\d) ([ap]) m\b")
-
-# 's after these is a contraction of "is"; after anything else it's a possessive
-_CONTRACTION_HOSTS = frozenset(
-    {
-        "it",
-        "that",
-        "he",
-        "she",
-        "there",
-        "here",
-        "what",
-        "who",
-        "where",
-        "how",
-        "when",
-        "why",
-        "let",
-    }
-)
 
 _SMALL_NUMBER_WORDS = (
     "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
@@ -136,12 +116,6 @@ def _join_initialism(match: re.Match[str]) -> str:
     return letters if len(letters) > 1 else match.group(0)
 
 
-def _drop_possessive_apostrophe(match: re.Match[str]) -> str:
-    if match.group(1).lower() in _CONTRACTION_HOSTS:
-        return match.group(0)
-    return f"{match.group(1)}s"
-
-
 def _join_clock_time(match: re.Match[str]) -> str:
     hour, minute = match.groups()
     return hour if minute == "00" else hour + minute
@@ -153,7 +127,6 @@ def normalize_text(text: str) -> str:
     text = _PARENTHESES.sub(" ", text)
     text = _ELLIPSIS.sub(" ", text)
     text = _INITIALISM.sub(_join_initialism, text)
-    text = _APOSTROPHE_S.sub(_drop_possessive_apostrophe, text)
     text = _OCLOCK.sub("", text)
     text = _CLOCK_TIME.sub(_join_clock_time, text)
     text = _DOTTED_CLOCK_TIME.sub(_join_clock_time, text)
