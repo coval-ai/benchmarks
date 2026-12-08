@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+import psycopg
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Response
 from google.api_core.exceptions import GoogleAPIError
@@ -24,6 +25,7 @@ from coval_bench.api.clerk import CovalAdmin
 from coval_bench.api.deps import get_pool, get_settings, require_coval_admin
 from coval_bench.api.internal import never_shared
 from coval_bench.config import Settings
+from coval_bench.db.metric_store import MetricStore
 from coval_bench.db.registry_store import RegistryStore
 from coval_bench.registries import Benchmark
 from coval_bench.s2s.corral_start import (
@@ -118,7 +120,13 @@ async def start_admin_run(
     try:
         check_model(record)
         plan = await _plan(body.test_set, settings)
-        start = run_start(record, plan, personas=body.personas, metrics=body.metrics)
+        try:
+            collected = frozenset(m.code for m in await MetricStore(pool).metrics() if m.collected)
+        except psycopg.Error as exc:
+            raise HTTPException(503, "metrics are unavailable") from exc
+        start = run_start(
+            record, plan, personas=body.personas, metrics=body.metrics, collected=collected
+        )
     except CannotStart as exc:
         raise HTTPException(422, str(exc)) from exc
     if not body.force:

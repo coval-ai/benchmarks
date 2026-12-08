@@ -14,6 +14,7 @@ from click.testing import CliRunner
 
 from coval_bench.config import Settings
 from coval_bench.db.registry_store import ModelRecord
+from coval_bench.registries import Metric
 from coval_bench.s2s import daily_start as module
 from coval_bench.s2s.corral_start import CorralStartError, Execution
 from coval_bench.s2s.daily_start import Started, daily_models, planned_runs, start_runs
@@ -23,6 +24,7 @@ from coval_bench.s2s.run_start import RunStart
 _JOB = "projects/p/locations/r/jobs/harness"
 _NOW = datetime(2026, 12, 2, tzinfo=UTC)
 _DAY = "2026-12-02"
+_ALL_ON = frozenset(metric.value for metric in Metric)
 _MAP = {
     "desk": {
         "v1": {
@@ -313,8 +315,8 @@ def command(monkeypatch: pytest.MonkeyPatch, cloud_run: dict[str, Any]) -> dict[
         log_level="INFO", corral_job=_JOB, s2s_scenario_map_uri="gs://maps/map.json"
     )
 
-    async def _collected(_: Settings) -> list[ModelRecord]:
-        return [_record("talk")]
+    async def _collected(_: Settings) -> tuple[list[ModelRecord], frozenset[str]]:
+        return [_record("talk")], _ALL_ON
 
     monkeypatch.setattr(module, "get_settings", lambda: settings)
     monkeypatch.setattr(module, "configure_logging", lambda level: None)
@@ -361,8 +363,8 @@ def test_an_unknown_test_set_fails_before_anything_starts(command: dict[str, Any
 def test_the_command_passes_when_some_runs_start_and_reports_the_rest(
     command: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def _collected(_: Settings) -> list[ModelRecord]:
-        return [_record("talk"), _record("base-1", 2)]
+    async def _collected(_: Settings) -> tuple[list[ModelRecord], frozenset[str]]:
+        return [_record("talk"), _record("base-1", 2)], _ALL_ON
 
     monkeypatch.setattr(module, "_collected", _collected)
     command["refused"] = {"acme/talk-2"}
@@ -390,8 +392,8 @@ def test_the_command_fails_when_the_pass_stops(command: dict[str, Any]) -> None:
 def test_the_command_fails_when_every_run_is_skipped(
     command: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    async def _collected(_: Settings) -> list[ModelRecord]:
-        return [_record("new-1")]
+    async def _collected(_: Settings) -> tuple[list[ModelRecord], frozenset[str]]:
+        return [_record("new-1")], _ALL_ON
 
     monkeypatch.setattr(module, "_collected", _collected)
     result = CliRunner().invoke(module.start_s2s_daily, ["--test-set", "desk.v1"])

@@ -20,6 +20,7 @@ from google.auth.exceptions import GoogleAuthError
 
 from coval_bench.config import Settings, get_settings
 from coval_bench.db.conn import lifespan_pool
+from coval_bench.db.metric_store import MetricStore
 from coval_bench.db.registry_store import ModelRecord, RegistryStore
 from coval_bench.logging import configure_logging
 from coval_bench.registries import Benchmark
@@ -69,16 +70,22 @@ def daily_models(records: Iterable[ModelRecord]) -> list[ModelRecord]:
 
 
 def planned_runs(
-    models: Sequence[ModelRecord], plans: Sequence[RunPlan], catalog: frozenset[str] | None
+    models: Sequence[ModelRecord],
+    plans: Sequence[RunPlan],
+    catalog: frozenset[str] | None,
+    collected: frozenset[str] | None = None,
 ) -> tuple[list[RunStart], list[dict[str, str]]]:
-    """(runs to start, runs that cannot start with the reason), one per test set and model."""
+    """(runs to start, runs that cannot start with the reason), one per test set and model.
+
+    ``collected`` is the metrics that are on; a run scores only those of its test set's.
+    """
     runs: list[RunStart] = []
     skipped: list[dict[str, str]] = []
     for plan in plans:
         for record in models:
             name = f"{record.provider}/{record.model}"
             try:
-                run = run_start(record, plan)
+                run = run_start(record, plan, collected=collected)
             except CannotStart as exc:
                 skipped.append({"model": name, "test_set": plan.test_set, "reason": str(exc)})
                 continue
@@ -191,9 +198,12 @@ def start_runs(
     return done
 
 
-async def _collected(settings: Settings) -> list[ModelRecord]:
+async def _collected(settings: Settings) -> tuple[list[ModelRecord], frozenset[str]]:
+    """The models to run, and the codes of the metrics that are on."""
     async with lifespan_pool(settings) as pool:
-        return daily_models(await RegistryStore(pool).list_models())
+        models = daily_models(await RegistryStore(pool).list_models())
+        metrics = frozenset(m.code for m in await MetricStore(pool).metrics() if m.collected)
+    return models, metrics
 
 
 @click.command(name="start-s2s-daily")
@@ -235,14 +245,14 @@ def start_s2s_daily(test_sets: tuple[str, ...], at_once: int, rerun: bool, dry_r
             if plan is None:
                 raise ValueError(f"the scenario map has no test set {name}")
             plans.append(plan)
-        models = asyncio.run(_collected(settings))
+        models, collected = asyncio.run(_collected(settings))
     except (ValueError, RuntimeError, OSError, psycopg.Error, GoogleAPIError, GoogleAuthError) as e:
         logger.error("RUN_FAILED", error=str(e))
         raise click.ClickException(str(e)) from e
     catalog = runnable_models(settings.listed_models_uri.strip())
     if catalog is None:
         logger.warning("s2s_daily_catalog_unavailable")
-    runs, skipped = planned_runs(models, plans, catalog)
+    runs, skipped = planned_runs(models, plans, catalog, collected)
     if dry_run:
         for run in runs:
             click.echo(json.dumps({"event": "would_start", "args": list(run.args)}))
