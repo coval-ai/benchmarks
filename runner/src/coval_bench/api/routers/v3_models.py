@@ -62,7 +62,8 @@ async def get_models(
 
     The public sees public models. A company's org also sees that company's
     partner-level models, and coval staff see every model with how it is run and who
-    last changed it. ``updated_at``, quoted, is the ``If-Match`` tag a PATCH needs.
+    last changed it. A retired model, one with both switches off, is listed only while
+    it is public. ``updated_at``, quoted, is the ``If-Match`` tag a PATCH needs.
     """
     try:
         records = await RegistryStore(pool).list_models()
@@ -72,8 +73,7 @@ async def get_models(
         models=[
             model_out(record, who)
             for record in sorted(records, key=lambda record: record.id)
-            if can_see(who, record.visibility, record.provider)
-            and modality in (None, record.modality)
+            if can_see(who, record) and modality in (None, record.modality)
         ]
     )
 

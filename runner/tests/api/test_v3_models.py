@@ -85,6 +85,24 @@ async def test_each_caller_lists_the_models_it_may_see(
     assert (staff[0]["collected"], staff[0]["updated_by_org"]) == (True, COVAL_ORG)
 
 
+async def test_a_retired_model_is_listed_only_while_public(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    set_company_org(postgresql, "acme", ACME_ORG)
+    for model, visibility, switches in (
+        ("quality-only", "partner", {"latency": False}),
+        ("retired", "partner", {"collected": False}),
+        ("paused", "public", {"collected": False}),
+    ):
+        body = {"modality": "STT", "provider": "acme", "model": model, "visibility": visibility}
+        response = await client.post("/v3/models", json={**body, **switches}, headers=_staff())
+        assert response.status_code == 201
+
+    assert _names(await _models(client, _acme())) == ["acme/quality-only", "acme/paused"]
+    assert _names(await _models(client, _staff())) == ["acme/quality-only", "acme/paused"]
+    assert _names(await _models(client, None)) == ["acme/paused"]
+
+
 async def test_a_models_price_is_listed_and_is_null_before_the_column_exists(
     client: AsyncClient, postgresql: Any
 ) -> None:

@@ -67,7 +67,7 @@ async def get_companies(
     """The companies behind the models the caller may see, in slug order.
 
     A company is listed when it serves or makes a model the caller sees, so one whose
-    models are all unpublished stays unlisted. A company's org always sees its own, and
+    models are all unpublished or retired stays unlisted. A company's org always sees its own, and
     coval staff see every company with its Clerk org and who last changed it.
     """
     companies = await _guarded(CompanyStore(pool).companies())
@@ -75,7 +75,7 @@ async def get_companies(
         models = await _guarded(RegistryStore(pool).list_models())
         shown = {who.company}
         for model in models:
-            if can_see(who, model.visibility, model.provider):
+            if can_see(who, model):
                 shown.update((model.provider, model.creator))
         companies = [company for company in companies if company.slug in shown]
     return CompaniesResponse(companies=[_out(company, who) for company in companies])
