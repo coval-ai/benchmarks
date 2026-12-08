@@ -63,7 +63,7 @@ Read the full reproducibility contract in [`docs/methodology.md`](docs/methodolo
 
 ## Providers
 
-AssemblyAI · Alibaba · Azure · Baseten · Cartesia · Deepdub · Deepgram · ElevenLabs · Fish Audio · Fluxions · Gemini · Gladia · Google · Gradium · Groq · Hume · Inworld · LMNT · MiniMax · Mistral · Modulate · Murf · Nari · OpenAI · Palabra · Rev.ai · Rime · Smallest · Soniox · Speechify · Speechmatics · Together AI · xAI · Zoom · *and more*
+AssemblyAI · Alibaba · Azure · Baseten · Cartesia · Deepdub · Deepgram · ElevenLabs · Fish Audio · Fluxions · Gemini · Gladia · Google · Gradium · Groq · Inworld · LMNT · MiniMax · Mistral · Modulate · Murf · Nari · OpenAI · Palabra · Rev.ai · Rime · Smallest · Soniox · Speechify · Speechmatics · Together AI · xAI · Zoom · *and more*
 
 Missing a provider? Adapters live in [`runner/src/coval_bench/providers/`](runner/src/coval_bench/providers/), one file each. [Open an issue](https://github.com/coval-ai/benchmarks/issues) and we'll talk about adding it.
 

@@ -5,7 +5,7 @@
 
 Usage::
 
-    from coval_bench.providers.tts import TTS_PROVIDERS, HUME_AVAILABLE
+    from coval_bench.providers.tts import TTS_PROVIDERS
 
     provider_cls = TTS_PROVIDERS["deepgram"]
     provider = provider_cls(settings, model="aura-2-thalia-en", voice="aura-2-thalia-en")
@@ -48,14 +48,6 @@ from coval_bench.providers.tts.telnyx import TelnyxTTSProvider
 from coval_bench.providers.tts.xai import XaiTTSProvider
 
 try:
-    from coval_bench.providers.tts.hume import HumeTTSProvider
-
-    HUME_AVAILABLE = True
-except ImportError:
-    HumeTTSProvider = None
-    HUME_AVAILABLE = False
-
-try:
     from coval_bench.providers.tts.google import GOOGLE_TTS_AVAILABLE, GoogleTTSProvider
 except ImportError:
     GoogleTTSProvider = None
@@ -95,9 +87,6 @@ TTS_PROVIDERS: dict[str, type[TTSProvider]] = {
     "telnyx": TelnyxTTSProvider,
 }
 
-if HumeTTSProvider is not None:
-    TTS_PROVIDERS["hume"] = HumeTTSProvider
-
 if GoogleTTSProvider is not None and GOOGLE_TTS_AVAILABLE:
     TTS_PROVIDERS["google"] = GoogleTTSProvider
 
@@ -105,7 +94,6 @@ __all__ = [
     "AiryTTSProvider",
     "AssemblyAITTSProvider",
     "TTS_PROVIDERS",
-    "HUME_AVAILABLE",
     "GOOGLE_TTS_AVAILABLE",
     "AlibabaTTSProvider",
     "AtlasTTSProvider",

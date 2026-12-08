@@ -42,7 +42,7 @@ def test_provider_names_cover_the_class_registries() -> None:
     assert tts_classes <= provider_names("tts")
     # Names with no loadable class must be exactly the optional-SDK providers.
     assert provider_names("stt") - stt_classes <= {"google"}
-    assert provider_names("tts") - tts_classes <= {"google", "hume"}
+    assert provider_names("tts") - tts_classes <= {"google"}
 
 
 def test_the_runner_image_installs_every_provider_extra() -> None:
