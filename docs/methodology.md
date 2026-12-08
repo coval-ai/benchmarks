@@ -149,24 +149,25 @@ same normalization. It's `whisper_normalizer`'s `EnglishTextNormalizer`,
 wrapped by `normalize_text` in `runner/src/coval_bench/metrics/wer.py`. It
 treats spoken and written numbers, dates, currency and percentages as the same
 thing, expands contractions, drops filler words, maps British spellings to
-American, and strips diacritics and punctuation.
+American, and strips diacritics and punctuation. A possessive `'s` just drops
+its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
+`that's`), so `John's going` won't match a reference that says `John is going`.
 
 `normalize_text` adds a few rules on top:
 
 - Ellipses and other punctuation-only tokens never count as words.
 - Words inside parentheses are kept.
 - Initialisms lose their periods, so `U.S.` and `US` match.
-- A possessive `'s` just drops its apostrophe. We only treat `'s` as a
-  contraction after a pronoun-like word (`it's`, `that's`), so `John's going`
-  won't match a reference that says `John is going`.
 - Clock times normalize the way you'd say them (`9:40` and `nine forty`).
 - Digits followed by a spelled-out number stay two numbers.
 - A small table of equivalent spellings (`ok` and `okay`, `team work` and
   `teamwork`) is applied last.
 
-The normalization has a version, `wer.NORM_VERSION`, currently `"4"`. We bump
+The normalization has a version, `wer.NORM_VERSION`, currently `"5"`. We bump
 it whenever the behaviour changes. It's stored with every score and the API
-returns it as `metric_version`.
+returns it as `metric_version`. After a bump, the next scheduled sweep run
+scores the transcripts we already have again, so no model stays on the old
+version.
 
 There's also an experimental scorer described in
 [Semantic WER](semantic-wer.md). It's only a library for now and none of the

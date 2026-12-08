@@ -46,7 +46,7 @@ dependencies = [
     "rapidfuzz>=3.9",
     # WER
     "jiwer>=3.0",
-    "whisper-normalizer>=0.0.10",
+    "whisper-normalizer>=1.0.1",
     # Analytics
     "posthog>=3.0",
     # Metrics, and the mock-tool spans posted to Coval's trace endpoint

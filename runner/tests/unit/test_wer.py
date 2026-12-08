@@ -86,7 +86,7 @@ _NORMALIZATION: list[tuple[str, str]] = [
     ("$3.50", "$3.50"),
     ("three dollars and fifty cents", "$3.50"),
     ("24-48 hours", "24 48 hours"),
-    ("version 12.4.1", "version 12.4 one"),
+    ("version 12.4.1", "version 12.4.1"),
     ("two among them", "2 among them"),
     ("twenty-four", "24"),
     ("don't worry", "do not worry"),
@@ -97,6 +97,9 @@ _NORMALIZATION: list[tuple[str, str]] = [
     ("", ""),
     ("two fifteen pm", "215 pm"),
     ("2:15 PM", "215 pm"),
+    ("THE KING'S EARS", "the kings ears"),
+    ("someone's at the door", "someone is at the door"),
+    ("it’s three o’clock", "it is 3"),
 ]
 
 
@@ -136,8 +139,8 @@ def test_wer_percentage_approx() -> None:
 
 
 def test_norm_version() -> None:
-    assert NORM_VERSION == "4"
-    assert compute_wer("hello", "hello").norm_version == "4"
+    assert NORM_VERSION == "5"
+    assert compute_wer("hello", "hello").norm_version == "5"
 
 
 @pytest.mark.parametrize(
