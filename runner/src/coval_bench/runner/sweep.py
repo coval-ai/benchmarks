@@ -451,7 +451,7 @@ async def _report_queued(
 def _named(
     roster: list[RegisteredModel], only: frozenset[str], kind: Kind
 ) -> list[RegisteredModel]:
-    """The models *only* names, collected or not and on a dedicated endpoint or not."""
+    """The models *only* names, with quality on or not and on a dedicated endpoint or not."""
     models = [m for m in roster if f"{m.provider}/{m.model}" in only]
     missing = only - {f"{m.provider}/{m.model}" for m in models}
     if missing:
@@ -466,10 +466,10 @@ async def run_sweeps(
     only: frozenset[str] | None = None,
     max_minutes: float,
 ) -> SweepSummary:
-    """Open any missing sweeps for the collected shared *kind* models, then work on them.
+    """Open any missing sweeps for the shared *kind* models with quality on, then work on them.
 
     *only* names the models to sweep instead. A named model is swept even if it is on a
-    dedicated endpoint or isn't collected. A run that names none first scores again any
+    dedicated endpoint or has quality off. A run that names none first scores again any
     stored transcript whose WER is from another ``NORM_VERSION``.
     """
     benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
@@ -482,7 +482,9 @@ async def run_sweeps(
         records = [r for r in await RegistryStore(pool).list_models() if r.modality is benchmark]
         ids = {(r.provider, r.model): r.id for r in records}
         roster = [_registered(r) for r in records]
-        models = _named(roster, only, kind) if only else _scheduled(roster)
+        models = (
+            _named(roster, only, kind) if only else _scheduled([m for m in roster if m.quality])
+        )
         entries = {ids[(m.provider, m.model)]: m for m in models}
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}
         summary.models = len(models)

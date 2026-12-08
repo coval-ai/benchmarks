@@ -9,12 +9,10 @@ from coval_bench.registries import RegisteredModel, Source
 
 
 def _scheduled(roster: list[RegisteredModel]) -> list[RegisteredModel]:
-    """The collected models a scheduled run covers. Published or not, they all run; only
+    """The models of *roster* a scheduled run covers. Published or not, they all run; only
     the API hides unpublished ones. Dedicated endpoints and Guava's models are left out."""
     return [
         entry
         for entry in roster
-        if entry.collected
-        and entry.source is not Source.DEDICATED_INFERENCE
-        and entry.provider != "guava"
+        if entry.source is not Source.DEDICATED_INFERENCE and entry.provider != "guava"
     ]

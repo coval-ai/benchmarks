@@ -184,7 +184,8 @@ def _every_s2s_row() -> list[RegisteredModel]:
             benchmark=Benchmark.S2S,
             provider=spec.provider,
             model=spec.model,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="partner",
         )
         for spec in s2s_specs(Settings.model_construct(**agent_fields))
@@ -200,7 +201,8 @@ PHONELY = RegisteredModel(
     benchmark=Benchmark.LLM,
     provider="phonely",
     model="phonely-agent",
-    collected=True,
+    latency=True,
+    quality=True,
     visibility="partner",
 )
 LLM_SPEC = AgentSpec(
@@ -1192,7 +1194,7 @@ async def _fetch_with_stepfun_retired(
 
     fetch_one = AsyncMock(side_effect=_fetch_one)
     rows = [
-        m.model_copy(update={"collected": False}) if m.provider == "stepfun" else m
+        m.model_copy(update={"latency": False, "quality": False}) if m.provider == "stepfun" else m
         for m in _every_s2s_row()
     ]
     monkeypatch.setattr(fetch_v2v, "fetch_models", AsyncMock(return_value=rows))
@@ -1237,7 +1239,8 @@ def _platform_row(
         benchmark=Benchmark.S2S,
         provider=provider,
         model="pinned",
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="partner",
         architecture=Architecture.CASCADED,
         orchestration=orchestration,
@@ -1394,7 +1397,8 @@ async def test_fetch_and_write_filters_agents_and_allows_llm_without_v2v(
         benchmark=Benchmark.LLM,
         provider="paused",
         model="paused-agent",
-        collected=False,
+        latency=False,
+        quality=False,
         visibility="partner",
     )
     monkeypatch.setattr(fetch_v2v, "s2s_specs", lambda _s: (SPEC,))
@@ -1418,7 +1422,8 @@ async def test_fetch_and_write_filters_agents_and_allows_llm_without_v2v(
 
 def test_phonely_spec_is_the_llm_bank_text_agent() -> None:
     (spec,) = specs.llm_specs(
-        [PHONELY, PHONELY.model_copy(update={"collected": False})], {"phonely": "A1"}
+        [PHONELY, PHONELY.model_copy(update={"latency": False, "quality": False})],
+        {"phonely": "A1"},
     )
     assert spec == AgentSpec(
         agent_id="A1",
@@ -3506,7 +3511,7 @@ async def test_fetch_marks_a_failed_corral_lookup_failed_and_skips_retired_model
         coval_s2s_scenarios={"interruption-yield": yield_ids},
     )
     rows = [
-        m.model_copy(update={"collected": False}) if m.provider == "xai" else m
+        m.model_copy(update={"latency": False, "quality": False}) if m.provider == "xai" else m
         for m in _every_s2s_row()
     ]
     looked_up: list[str] = []

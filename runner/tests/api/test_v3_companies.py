@@ -40,7 +40,8 @@ def _model(provider: str, model: str, visibility: Visibility) -> RegisteredModel
         benchmark=Benchmark.STT,
         provider=provider,
         model=model,
-        collected=True,
+        latency=True,
+        quality=True,
         visibility=visibility,
     )
 

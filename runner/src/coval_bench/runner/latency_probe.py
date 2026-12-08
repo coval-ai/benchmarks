@@ -1,7 +1,7 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""Latency probe: the same short input to every collected model, once per tick.
+"""Latency probe: the same short input to every model with latency on, once per tick.
 
 Unlike a benchmark run this scores nothing. It makes one provider call per
 model, with no retry, and stores the timings (or the failure) in
@@ -267,7 +267,7 @@ async def run_latency_probes(
     kind: Literal["stt", "tts"],
     only: frozenset[str] | None = None,
 ) -> ProbeSummary:
-    """Probe every collected shared *kind* model once and store each outcome."""
+    """Probe every shared *kind* model with latency on once and store each outcome."""
     scheduled_at = _current_tick(settings)
     started = time.monotonic()
     stored = failed = skipped = errored = 0
@@ -275,12 +275,14 @@ async def run_latency_probes(
         benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
         rows = [(i, m) for i, m in await fetch_models_with_ids(pool) if m.benchmark is benchmark]
         ids = {(m.provider, m.model): i for i, m in rows}
-        models = _scheduled([m for _, m in rows])
+        models = _scheduled([m for _, m in rows if m.latency])
         if only:
             models = [m for m in models if f"{m.provider}/{m.model}" in only]
             missing = only - {f"{m.provider}/{m.model}" for m in models}
             if missing:
-                raise ValueError(f"--only matched no collected {kind} model: {sorted(missing)}")
+                raise ValueError(
+                    f"--only matched no {kind} model with latency on: {sorted(missing)}"
+                )
         item = (
             load_stt_dataset(STT_PROBE_DATASET, settings=settings, sample_size=1).items[0]
             if kind == "stt" and models

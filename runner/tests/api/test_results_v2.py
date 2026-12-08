@@ -166,7 +166,8 @@ def early_access_registry(postgresql: Any) -> None:
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model=EA_MODEL,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="partner",
         ),
     )

@@ -499,6 +499,8 @@ class AdminModelOut(BaseModel):
     on_prem: bool
     region: Literal["us", "eu", "asia"] | None = None
     arena_enabled: bool
+    latency: bool
+    quality: bool
     collected: bool
     visibility: Visibility
     published: bool
@@ -522,7 +524,11 @@ class AdminModelsResponse(BaseModel):
 
 
 class ModelCreate(BaseModel):
-    """POST body for /v3/models. The defaults land the model unpublished."""
+    """POST body for /v3/models. The defaults land the model unpublished.
+
+    ``latency`` puts it in the latency probe and ``quality`` in the quality runs.
+    ``collected`` is the older way to set both.
+    """
 
     modality: Benchmark
     provider: str = Field(min_length=1)
@@ -535,7 +541,9 @@ class ModelCreate(BaseModel):
     on_prem: bool = False
     region: Literal["us", "eu", "asia"] | None = None
     arena_enabled: bool = True
-    collected: bool = True
+    latency: bool = True
+    quality: bool = True
+    collected: bool | None = None
     visibility: Visibility = "partner"
     tags: list[str] = []
     color: HexColor = None
@@ -560,6 +568,8 @@ class ModelPatch(BaseModel):
 
     ``color`` null returns the model to the site's built-in palette; ``display_name``
     null returns it to the site's built-in label. ``version`` only moves up by one.
+    ``collected`` is the older way to set ``latency`` and ``quality`` together, and is
+    only read when it differs from the model's.
     ``price_usd`` is per hour of audio for STT and per 1M characters for TTS; null clears it.
     """
 
@@ -573,6 +583,8 @@ class ModelPatch(BaseModel):
     on_prem: bool | None = None
     region: Literal["us", "eu", "asia"] | None = None
     arena_enabled: bool | None = None
+    latency: bool | None = None
+    quality: bool | None = None
     collected: bool | None = None
     visibility: Visibility | None = None
     tags: list[str] | None = None
@@ -610,6 +622,8 @@ class ModelOut(BaseModel):
     version: int
     price_usd: float | None = None
     visibility: Visibility
+    latency: bool
+    quality: bool
     collected: bool
     arena_enabled: bool | None = None
     voice: str | None = None

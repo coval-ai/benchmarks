@@ -42,7 +42,8 @@ def _model(benchmark: Benchmark, **fields: Any) -> RegisteredModel:
         benchmark=benchmark,
         provider="acme",
         model="fast-1",
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="partner",
         **fields,
     )
@@ -260,7 +261,7 @@ async def test_stt_probe_records_a_reported_error(
     assert result.ttft_ms is None
 
 
-async def test_run_probes_every_collected_model_and_stores_each(
+async def test_run_probes_every_model_with_latency_on_and_stores_each(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     roster = [
@@ -269,14 +270,16 @@ async def test_run_probes_every_collected_model_and_stores_each(
             benchmark=Benchmark.TTS,
             provider="acme",
             model="off",
-            collected=False,
+            latency=False,
+            quality=True,
             visibility="partner",
         ),
         RegisteredModel(
             benchmark=Benchmark.TTS,
             provider="down",
             model="tts-2",
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="public",
         ),
         _model(Benchmark.STT),
@@ -332,7 +335,8 @@ def _wire_run(monkeypatch: pytest.MonkeyPatch, insert: Any) -> None:
             benchmark=Benchmark.TTS,
             provider="acme",
             model="fast-2",
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="public",
         ),
     ]
@@ -373,7 +377,7 @@ async def test_only_probes_the_named_models_and_rejects_a_name_it_cant_find(
     await latency_probe.run_latency_probes(
         settings=_SETTINGS, kind="tts", only=frozenset({"acme/fast-2"})
     )
-    with pytest.raises(ValueError, match=r"matched no collected tts model: \['acme/gone'\]"):
+    with pytest.raises(ValueError, match=r"matched no tts model with latency on: \['acme/gone'\]"):
         await latency_probe.run_latency_probes(
             settings=_SETTINGS, kind="tts", only=frozenset({"acme/gone"})
         )

@@ -134,7 +134,7 @@ async def test_an_uncollected_model_with_only_failures_has_no_latency_rows(
 ) -> None:
     stt, tts = _seed(postgresql)
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
-        conn.execute("UPDATE benchmarks_v2.models SET collected = false")
+        conn.execute("UPDATE benchmarks_v2.models SET latency = false")
 
     measured = (await client.get("/v3/stt/latency")).json()["latency"]
     down = (await client.get("/v3/tts/latency")).json()["latency"]
@@ -230,7 +230,8 @@ async def test_an_unpublished_model_is_only_in_its_own_orgs_latency(
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model=EA_MODEL,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="partner",
         ),
     )
@@ -349,7 +350,8 @@ async def test_points_need_a_metric_and_hide_unpublished_models(
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model=EA_MODEL,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="partner",
         ),
     )

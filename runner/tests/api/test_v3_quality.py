@@ -221,7 +221,8 @@ async def test_an_unpublished_model_is_only_in_its_own_orgs_quality(
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model=EA_MODEL,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="partner",
         ),
     )
@@ -245,7 +246,8 @@ async def test_a_partner_level_benchmark_shows_only_on_the_callers_own_models(
             benchmark=Benchmark.STT,
             provider=EA_PROVIDER,
             model=EA_MODEL,
-            collected=True,
+            latency=True,
+            quality=True,
             visibility="public",
         ),
     )

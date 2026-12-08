@@ -35,7 +35,8 @@ def _model(provider: str, model: str) -> RegisteredModel:
             Voice(id=f"{model}-f", gender=Gender.FEMALE),
             Voice(id=f"{model}-m", gender=Gender.MALE),
         ),
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="public",
     )
 
@@ -189,7 +190,8 @@ async def test_generate_battle_refuses_a_model_without_that_gender(
         model="model-b",
         voice="v",
         voices=(Voice(id="model-b-f", gender=Gender.FEMALE),),
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="public",
     )
     models = (_model("provider-a", "model-a"), female_only)
@@ -450,7 +452,8 @@ async def test_a_stand_in_without_that_gender_is_never_drawn(
         model="model-female-only",
         voice="v",
         voices=(Voice(id="model-female-only-f", gender=Gender.FEMALE),),
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="public",
     )
     standin = _model("provider-standin", "model-standin")

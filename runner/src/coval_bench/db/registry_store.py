@@ -22,7 +22,7 @@ import psycopg.errors
 import psycopg.rows
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, computed_field, field_validator
 
 from coval_bench.registries.benchmarks import Benchmark
 from coval_bench.registries.models import (
@@ -57,7 +57,8 @@ EDITABLE_FIELDS = frozenset(
         "on_prem",
         "region",
         "arena_enabled",
-        "collected",
+        "latency",
+        "quality",
         "visibility",
         "tags",
         "color",
@@ -104,7 +105,8 @@ class NewModel(BaseModel):
     on_prem: bool = False
     region: Literal["us", "eu", "asia"] | None = None
     arena_enabled: bool = True
-    collected: bool = True
+    latency: bool = True
+    quality: bool = True
     visibility: Visibility = "partner"
     tags: tuple[str, ...] = ()
     color: HexColor = None
@@ -117,6 +119,12 @@ class NewModel(BaseModel):
     def _canonical_tags(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         """Tags are a set; reads alphabetize them, so writes must compare equal."""
         return tuple(sorted(set(value)))
+
+    @computed_field
+    @property
+    def collected(self) -> bool:
+        """Whether either switch is on."""
+        return self.latency or self.quality
 
 
 class ModelRecord(NewModel):
@@ -150,7 +158,7 @@ class ModelChange(BaseModel):
 _SELECT_MODELS = """
     SELECT m.id, m.modality, m.provider, m.model, m.voice, m.voices, m.creator,
            m.source, m.licensing, m.on_prem, m.region, m.arena_enabled,
-           m.collected, m.visibility, m.color, m.display_name,
+           m.latency, m.quality, m.visibility, m.color, m.display_name,
            m.architecture, m.orchestration, m.version, m.price_usd, m.updated_by_user_id,
            m.updated_by_org_id, m.updated_by_email, m.updated_at,
            COALESCE(t.tags, '{}') AS tags
@@ -165,10 +173,11 @@ _SELECT_MODELS = """
 _INSERT_MODEL = """
     INSERT INTO benchmarks_v2.models
         (modality, provider, model, voice, voices, creator, source, licensing,
-         on_prem, region, arena_enabled, collected, visibility, color, display_name,
+         on_prem, region, arena_enabled, latency, quality, visibility, color, display_name,
          architecture, orchestration, updated_by_user_id, updated_by_org_id,
          updated_by_email)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+            %s)
     RETURNING id, updated_at
 """
 
@@ -176,7 +185,7 @@ _UPDATE_MODEL = """
     UPDATE benchmarks_v2.models
     SET provider = %s, model = %s, voice = %s, voices = %s, creator = %s,
         source = %s, licensing = %s, on_prem = %s, region = %s,
-        arena_enabled = %s, collected = %s, visibility = %s, color = %s,
+        arena_enabled = %s, latency = %s, quality = %s, visibility = %s, color = %s,
         display_name = %s, architecture = %s, orchestration = %s, version = %s,
         price_usd = %s,
         updated_by_user_id = %s, updated_by_org_id = %s, updated_by_email = %s,
@@ -200,7 +209,12 @@ _INSERT_HISTORY = """
 # the read behind /v1/providers and the runner's roster — the whole site
 # goes dark if it fails for the window between the two. Each missing column
 # reads as unset until it exists.
-_SELECT_MODELS_BEFORE_PRICE = _SELECT_MODELS.replace("m.price_usd,", "NULL AS price_usd,")
+_SELECT_MODELS_BEFORE_SWITCHES = _SELECT_MODELS.replace(
+    "m.latency, m.quality,", "m.collected AS latency, m.collected AS quality,"
+)
+_SELECT_MODELS_BEFORE_PRICE = _SELECT_MODELS_BEFORE_SWITCHES.replace(
+    "m.price_usd,", "NULL AS price_usd,"
+)
 _SELECT_MODELS_BEFORE_UPDATED_BY_ORG = _SELECT_MODELS_BEFORE_PRICE.replace(
     "m.updated_by_org_id,", "NULL AS updated_by_org_id,"
 )
@@ -221,6 +235,7 @@ _SELECT_MODELS_BEFORE_COLOR = _SELECT_MODELS_BEFORE_DISPLAY_NAME.replace(
 )
 _SELECT_MODELS_SHAPES: tuple[LiteralString, ...] = (
     _SELECT_MODELS,
+    _SELECT_MODELS_BEFORE_SWITCHES,
     _SELECT_MODELS_BEFORE_PRICE,
     _SELECT_MODELS_BEFORE_UPDATED_BY_ORG,
     _SELECT_MODELS_BEFORE_VISIBILITY,
@@ -359,7 +374,8 @@ class RegistryStore:
                             new.on_prem,
                             new.region,
                             new.arena_enabled,
-                            new.collected,
+                            new.latency,
+                            new.quality,
                             new.visibility,
                             new.color,
                             new.display_name,
@@ -450,7 +466,8 @@ class RegistryStore:
                             merged.on_prem,
                             merged.region,
                             merged.arena_enabled,
-                            merged.collected,
+                            merged.latency,
+                            merged.quality,
                             merged.visibility,
                             merged.color,
                             merged.display_name,
@@ -562,7 +579,8 @@ def _registered(record: ModelRecord) -> RegisteredModel:
         licensing=record.licensing,
         on_prem=record.on_prem,
         region=record.region,
-        collected=record.collected,
+        latency=record.latency,
+        quality=record.quality,
         visibility=record.visibility,
         arena_enabled=record.arena_enabled,
         color=record.color,

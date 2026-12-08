@@ -136,12 +136,12 @@ async def test_a_run_opens_one_sweep_per_dataset_queues_its_items_and_a_rerun_op
     assert _query(pg_conn, _QUEUE) == [("s1", 3, None), ("s2", 3, None)] * 2
 
 
-async def test_an_uncollected_dedicated_model_is_swept_only_when_it_is_named(
+async def test_a_dedicated_model_or_one_with_quality_off_is_swept_only_when_it_is_named(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     swept = (
         "SELECT count(*) FROM benchmarks_v2.sweeps s"
-        " JOIN benchmarks_v2.models m ON m.id = s.model_id WHERE m.model = 'boxed-1'"
+        " JOIN benchmarks_v2.models m ON m.id = s.model_id WHERE m.model IN ('boxed-1', 'quiet-1')"
     )
     pool = await _pool_with_model(pg_conn)
     try:
@@ -150,9 +150,10 @@ async def test_an_uncollected_dedicated_model_is_swept_only_when_it_is_named(
             provider="acme",
             model="boxed-1",
             source=Source.DEDICATED_INFERENCE,
-            collected=False,
         )
-        await RegistryStore(pool).insert_model(boxed, user_id="u", org_id=None, email=None)
+        quiet = NewModel(modality=Benchmark.STT, provider="acme", model="quiet-1", quality=False)
+        for new in (boxed, quiet):
+            await RegistryStore(pool).insert_model(new, user_id="u", org_id=None, email=None)
         _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"})
         await sweep.run_sweeps(settings=_SETTINGS, kind="stt", only=None, max_minutes=0)
         unnamed = _query(pg_conn, swept)

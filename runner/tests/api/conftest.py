@@ -473,6 +473,11 @@ def _load_schema(**connect_kwargs: Any) -> None:
         )
         with patch.object(metric_shared_with, "op", SimpleNamespace(execute=conn.execute)):
             metric_shared_with.upgrade()
+        model_switches = import_module(
+            "coval_bench.db.migrations.versions.20261208_0077_model_latency_quality"
+        )
+        with patch.object(model_switches, "op", SimpleNamespace(execute=conn.execute)):
+            model_switches.upgrade()
 
 
 TAG_VOCABULARY: tuple[tuple[str, str], ...] = (
@@ -511,9 +516,10 @@ def _insert_models(conn: psycopg.Connection[Any], models: Sequence[RegisteredMod
             """
             INSERT INTO benchmarks_v2.models
                 (modality, provider, model, voice, voices, creator, source, licensing,
-                 on_prem, region, arena_enabled, collected, visibility, color,
+                 on_prem, region, arena_enabled, latency, quality, visibility, color,
                  display_name, architecture, orchestration, updated_by_user_id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'tests')
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
+                    'tests')
             RETURNING id
             """,
             (
@@ -528,7 +534,8 @@ def _insert_models(conn: psycopg.Connection[Any], models: Sequence[RegisteredMod
                 model.on_prem,
                 model.region,
                 model.arena_enabled,
-                model.collected,
+                model.latency,
+                model.quality,
                 model.visibility,
                 model.color,
                 model.display_name,

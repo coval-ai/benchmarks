@@ -44,7 +44,8 @@ def _model(benchmark: Benchmark, provider: str, model: str, *, published: bool) 
         benchmark=benchmark,
         provider=provider,
         model=model,
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="public" if published else "partner",
     )
 
@@ -135,7 +136,8 @@ def test_a_coval_level_model_and_its_old_name_stay_hidden_from_a_granted_org(
         benchmark=Benchmark.S2S,
         provider=XAI_1[0],
         model=XAI_1[1],
-        collected=True,
+        latency=True,
+        quality=True,
         visibility="coval",
     )
     models = [internal if (m.provider, m.model) == XAI_1 else m for m in _MODELS]

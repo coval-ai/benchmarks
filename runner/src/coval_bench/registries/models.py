@@ -4,8 +4,9 @@
 
 One ``RegisteredModel`` per ``(benchmark, provider, model)``. The rows live in
 ``benchmarks_v2.models`` and are read through ``db.registry_store.fetch_models``;
-the latency probe and quality sweep run every ``collected`` entry and the API
-serves only the ``published`` ones to the public.
+the latency probe runs every entry with ``latency`` on, the quality sweep every
+entry with ``quality`` on, and the API serves only the ``published`` ones to the
+public.
 """
 
 from __future__ import annotations
@@ -120,9 +121,10 @@ class RegisteredModel(BaseModel, frozen=True, extra="forbid"):
     # unknown. Geo- or globally routed endpoints record where our runner's
     # traffic lands.
     region: Literal["us", "eu", "asia"] | None = None
-    # Do we spend money measuring it: the probe and sweep run it and the arena
-    # may pair it.
-    collected: bool
+    # Do we spend money measuring it: the latency probe runs it, and the quality
+    # sweeps do.
+    latency: bool
+    quality: bool
     # Who its results are served to: everyone, its own company and coval, or coval.
     visibility: Visibility
     arena_enabled: bool = True  # in the arena roster? independent of `collected`
@@ -137,6 +139,12 @@ class RegisteredModel(BaseModel, frozen=True, extra="forbid"):
     architecture: Architecture | None = None
     orchestration: Orchestration | None = None
     version: int = 1
+
+    @property
+    def collected(self) -> bool:
+        """Whether either switch is on: S2S and LLM run it, the arena may pair it and the site
+        lists it as live."""
+        return self.latency or self.quality
 
     @property
     def published(self) -> bool:

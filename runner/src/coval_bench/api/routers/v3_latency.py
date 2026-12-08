@@ -77,7 +77,7 @@ async def get_latency(
 
     ``failed_count`` counts provider-side failures only and is per model, so it repeats
     on each of the model's rows. A model with only failures has rows with no percentiles,
-    unless it isn't collected: then it has none.
+    unless its latency switch is off: then it has none.
 
     TTS has two more metrics, the parts of TTFA: ``TTFALeadingSilence`` is the silence at
     the start of the audio and ``TTFARoundtrip`` is the rest. They cover only the probes
@@ -125,7 +125,7 @@ async def get_latency(
     measured = {row["model_id"] for row in stats}
     for row in failures:
         model = models.get(row["model_id"])
-        if row["model_id"] in measured or model is None or not model.collected:
+        if row["model_id"] in measured or model is None or not model.latency:
             continue
         for code in _METRICS.get(row["modality"], ()):
             if wanted(row, code):
