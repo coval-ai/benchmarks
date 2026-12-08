@@ -41,7 +41,6 @@ def fake_settings(tmp_path: Path) -> Settings:
         cloudflare_api_key=SecretStr("test-cloudflare-key"),
         cloudflare_account_id="acct-0123",
         deepgram_api_key=SecretStr("test-deepgram-key"),
-        hume_api_key=SecretStr("test-hume-key"),
         rime_api_key=SecretStr("test-rime-key"),
         gradium_tts_api_key=SecretStr("test-gradium-tts-key"),
         xai_api_key=SecretStr("test-xai-key"),

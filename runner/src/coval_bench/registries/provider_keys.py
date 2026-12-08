@@ -51,7 +51,6 @@ PROVIDER_ENV: dict[str, str] = {
     "deepgram": "DEEPGRAM_API_KEY",
     "gradium": "GRADIUM_TTS_API_KEY",
     "rime": "RIME_API_KEY",
-    "hume": "HUME_API_KEY",
     "xai": "XAI_API_KEY",
     "smallest": "SMALLEST_API_KEY",
     "soniox": "SONIOX_API_KEY",

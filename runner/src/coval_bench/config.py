@@ -170,7 +170,6 @@ class Settings(BaseSettings):
     deepgram_api_key: SecretStr | None = None
     assemblyai_api_key: SecretStr | None = None
     speechmatics_api_key: SecretStr | None = None
-    hume_api_key: SecretStr | None = None
     rime_api_key: SecretStr | None = None
     gladia_api_key: SecretStr | None = None
     gladia_connect_api_key: SecretStr | None = None
