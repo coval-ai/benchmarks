@@ -213,14 +213,14 @@ async def test_a_name_the_test_set_lacks_is_refused(
     assert started == []
 
 
-async def test_metrics_cannot_leave_out_the_judge(
+async def test_metrics_can_leave_out_the_judge(
     client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:
     response = await _start_run(
         client, model_id=await _model(client), test_set="desk.v1", metrics=["latency"]
     )
-    assert response.status_code == 422
-    assert started == []
+    assert response.status_code == 202
+    assert started[0][1][-2:] == ["--metrics", "latency"]
 
 
 async def test_an_empty_list_is_refused(

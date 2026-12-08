@@ -265,6 +265,12 @@ def daily_metrics(scenario: _ScenarioVersion) -> dict[str, tuple[Metric, str]]:
     }
 
 
+def metric_codes(test_set: str) -> dict[str, Metric]:
+    """Our metric for each name ``test_set`` (``name.version``) can list, where we store one."""
+    judge = ADHERENCE_SLUGS.get(test_set.rpartition(".")[0])
+    return {**_PLATFORM_METRICS, **_HARNESS_METRICS, **({"judge": judge} if judge else {})}
+
+
 def with_scenario_map(settings: Settings) -> Settings:
     """``settings`` with its Coval ids taken from the scenario map, when one is configured."""
     uri = settings.s2s_scenario_map_uri.strip()
