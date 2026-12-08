@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException
 from psycopg_pool import AsyncConnectionPool
 
 from coval_bench.api.deps import get_pool
@@ -22,5 +23,8 @@ async def enqueue_simulation(
     body: Simulation,
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
 ) -> None:
-    """Queue one simulation for fetching. Sending the same one again does nothing."""
-    await enqueue(pool, body)
+    """Queue one simulation for fetching. Sending one that's still queued does nothing."""
+    try:
+        await enqueue(pool, body)
+    except psycopg.Error as exc:
+        raise HTTPException(503, "the fetch queue is unavailable") from exc
