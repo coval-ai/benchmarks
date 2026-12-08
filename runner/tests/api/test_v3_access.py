@@ -174,16 +174,27 @@ STAFF = Caller("accepted", "coval")
 
 
 @pytest.mark.parametrize(
-    ("level", "who_sees_it"),
+    ("level", "running", "who_sees_it"),
     [
-        ("public", {ANONYMOUS, OWNER, RIVAL, STAFF}),
-        ("partner", {OWNER, STAFF}),
-        ("coval", {STAFF}),
+        ("public", True, {ANONYMOUS, OWNER, RIVAL, STAFF}),
+        ("partner", True, {OWNER, STAFF}),
+        ("coval", True, {STAFF}),
+        ("public", False, {ANONYMOUS, OWNER, RIVAL, STAFF}),
+        ("partner", False, set()),
+        ("coval", False, set()),
     ],
 )
-def test_who_sees_a_result_on_acmes_model(level: Visibility, who_sees_it: set[Caller]) -> None:
+def test_who_sees_acmes_model(level: Visibility, running: bool, who_sees_it: set[Caller]) -> None:
+    model = RegisteredModel(
+        benchmark=Benchmark.STT,
+        provider="acme",
+        model="m",
+        latency=False,
+        quality=running,
+        visibility=level,
+    )
     callers = (ANONYMOUS, OWNER, RIVAL, STAFF)
-    assert {who for who in callers if can_see(who, level, "acme")} == who_sees_it
+    assert {who for who in callers if can_see(who, model)} == who_sees_it
 
 
 async def test_an_orgs_api_key_gets_the_same_view_as_its_session(

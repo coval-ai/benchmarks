@@ -153,6 +153,30 @@ def test_a_coval_level_model_and_its_old_name_stay_hidden_from_a_granted_org(
     assert staff == frozenset()
 
 
+def test_a_retired_model_and_its_old_name_stay_hidden_even_from_staff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    retired = RegisteredModel(
+        benchmark=Benchmark.S2S,
+        provider=XAI_1[0],
+        model=XAI_1[1],
+        latency=False,
+        quality=False,
+        visibility="partner",
+    )
+    models = [retired if (m.provider, m.model) == XAI_1 else m for m in _MODELS]
+    monkeypatch.setattr("tests.api.test_clerk_scope._MODELS", models)
+    partner = f"Bearer {_mint({'org_id': _ORG_ID})}"
+
+    granted, _ = _resolve(
+        _settings(monkeypatch, org_providers=json.dumps({_ORG_ID: "xai"})), partner
+    )
+    staff, _ = _resolve(_settings(monkeypatch), f"Bearer {_mint({'org_id': _COVAL_ORG})}")
+
+    assert granted == {UNMAPPED, OPENAI_RETIRED, XAI_1, XAI_RETIRED}
+    assert staff == {XAI_1, XAI_RETIRED}
+
+
 def test_org_sees_its_own_providers_models_and_no_others(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

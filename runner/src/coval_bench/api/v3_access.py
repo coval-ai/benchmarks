@@ -51,15 +51,30 @@ def strictest(*levels: Visibility) -> Visibility:
     return max(levels, key=_LOOSEST_FIRST.index)
 
 
-def can_see(who: Caller, level: Visibility, owner: str) -> bool:
-    """May this caller see a result at *level* for a model that *owner* owns.
+class Shown(Protocol):
+    """The parts of a model that decide who sees it."""
+
+    @property
+    def provider(self) -> str: ...
+    @property
+    def visibility(self) -> Visibility: ...
+    @property
+    def collected(self) -> bool: ...
+
+
+def can_see(who: Caller, model: Shown, benchmark: Visibility = "public") -> bool:
+    """May this caller see *model*, and its results on a benchmark at *benchmark*.
 
     Public is for everyone and coval is for coval staff. Partner is for coval staff
-    and the owning company, so a partner never sees it on someone else's model.
+    and the owning company, so a partner never sees it on someone else's model. A
+    retired model is seen by no one unless it is public.
     """
+    if not model.collected and model.visibility != "public":
+        return False
+    level = strictest(model.visibility, benchmark)
     if level == "public" or who.level == "coval":
         return True
-    return level == "partner" and who.company == owner
+    return level == "partner" and who.company == model.provider
 
 
 async def caller(
@@ -165,7 +180,7 @@ def visible(
         model = models.get(model_id)
         if model is None or metric not in metric_levels:
             return False
-        if not can_see(who, strictest(model.visibility, benchmark), model.provider):
+        if not can_see(who, model, benchmark):
             return False
         metric_level = metric_levels[metric]
         if metric_level == "public" or who.level == "coval":

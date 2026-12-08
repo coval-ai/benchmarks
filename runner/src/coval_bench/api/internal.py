@@ -108,6 +108,11 @@ def hidden_early_access(
     coval_only = with_retired_keys(
         frozenset((m.provider, m.model) for m in models if m.visibility == "coval")
     )
+    retired = with_retired_keys(
+        frozenset(
+            (m.provider, m.model) for m in models if not m.collected and m.visibility != "public"
+        )
+    )
     bearer = clerk.allowed_pairs(authorization, settings, embargoed)
     if bearer is None:
         response.headers[EA_STATUS_HEADER] = "unknown"
@@ -117,7 +122,7 @@ def hidden_early_access(
     response.headers["Cache-Control"] = "private, no-store"
     if clerk.caller_level(authorization, settings) != "coval":
         bearer -= coval_only
-    return embargoed - with_retired_keys(bearer)
+    return embargoed - with_retired_keys(bearer - retired)
 
 
 _VISIBLE_TO: dict[clerk.CallerLevel, frozenset[str]] = {

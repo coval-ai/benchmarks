@@ -72,8 +72,7 @@ async def get_models(
         models=[
             model_out(record, who)
             for record in sorted(records, key=lambda record: record.id)
-            if can_see(who, record.visibility, record.provider)
-            and modality in (None, record.modality)
+            if can_see(who, record) and modality in (None, record.modality)
         ]
     )
 
