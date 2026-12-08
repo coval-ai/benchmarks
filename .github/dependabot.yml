@@ -3,6 +3,7 @@
 #
 # Keep GitHub Actions, the runner's Python packages and its Docker base images current.
 # Minor and patch bumps arrive as one grouped PR per ecosystem; majors come one at a time.
+# Ruff gets its own PR so a release that turns on new lint rules doesn't hold up the rest.
 
 version: 2
 
@@ -38,6 +39,9 @@ updates:
     labels:
       - dependencies
     groups:
+      ruff:
+        patterns:
+          - ruff
       python-minor-and-patch:
         update-types:
           - minor
