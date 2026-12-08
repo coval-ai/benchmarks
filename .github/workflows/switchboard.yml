@@ -152,16 +152,51 @@ jobs:
     name: Generated Artifact Contracts
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.selected_check_ids || '[]'), 'benchmarks-api-type-compat')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
-    uses: coval-ai/ci-cd-switchboard/.github/workflows/generated-artifact-contract.yml@main
-    with:
-      plan_artifact: switchboard-plan-benchmarks
-      ref: ${{ needs.plan.outputs.checkout_ref }}
-    secrets:
-      RELEASE_APP_ID: ${{ secrets.RELEASE_APP_ID }}
-      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+    steps:
+      - name: Generate token for Switchboard
+        id: app_token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: coval-ai
+          repositories: |
+            benchmarks-web
+            ci-cd-switchboard
+
+      - name: Checkout benchmarks
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.checkout_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout Switchboard
+        uses: actions/checkout@v7
+        with:
+          repository: coval-ai/ci-cd-switchboard
+          ref: main
+          token: ${{ steps.app_token.outputs.token }}
+          path: switchboard-src
+          persist-credentials: false
+
+      - name: Download Switchboard plan
+        uses: actions/download-artifact@v6
+        with:
+          name: switchboard-plan-benchmarks
+          path: switchboard-artifacts
+
+      - name: Validate benchmarks-web against the candidate API types
+        uses: ./switchboard-src/.github/actions/switchboard-generated-artifact-validate
+        with:
+          plan: ${{ github.workspace }}/switchboard-artifacts/switchboard-plan.json
+          github-token: ${{ steps.app_token.outputs.token }}
+          check-id: benchmarks-api-type-compat
 
   switchboard_gate:
     name: Switchboard Gate
