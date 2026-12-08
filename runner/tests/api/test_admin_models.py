@@ -320,7 +320,7 @@ async def test_a_stopped_model_may_name_a_dead_provider(client: AsyncClient) -> 
 
 
 async def test_the_switches_are_set_apart_and_collected_sets_both(client: AsyncClient) -> None:
-    created = (await _post_model(client, latency=False)).json()
+    created = (await _post_model(client, latency=False, quality=None)).json()
     assert (created["latency"], created["quality"], created["collected"]) == (False, True, True)
 
     same = await _patch(

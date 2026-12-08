@@ -88,11 +88,16 @@ def _level(published: bool) -> Visibility:
 
 
 def with_switches(fields: dict[str, Any]) -> dict[str, Any]:
-    """*fields* with the older ``collected`` spelled as the two switches it sets."""
+    """*fields* with the older ``collected`` spelled as the two switches it sets, and a
+    switch sent as null left out."""
     collected = fields.pop("collected", None)
     if collected is not None:
         fields["latency"] = fields["quality"] = collected
-    return fields
+    return {
+        field: value
+        for field, value in fields.items()
+        if field not in ("latency", "quality") or value is not None
+    }
 
 
 def _implemented_providers(modality: Benchmark) -> frozenset[str] | None:
