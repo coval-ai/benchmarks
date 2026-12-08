@@ -121,8 +121,8 @@ class RegisteredModel(BaseModel, frozen=True, extra="forbid"):
     # unknown. Geo- or globally routed endpoints record where our runner's
     # traffic lands.
     region: Literal["us", "eu", "asia"] | None = None
-    # Do we spend money measuring it: the latency probe runs it, and the quality
-    # sweeps do.
+    # What we spend money on: latency puts it in the latency probe, quality in the
+    # quality sweeps.
     latency: bool
     quality: bool
     # Who its results are served to: everyone, its own company and coval, or coval.

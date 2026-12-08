@@ -9,8 +9,9 @@ from coval_bench.registries import RegisteredModel, Source
 
 
 def _scheduled(roster: list[RegisteredModel]) -> list[RegisteredModel]:
-    """The models of *roster* a scheduled run covers. Published or not, they all run; only
-    the API hides unpublished ones. Dedicated endpoints and Guava's models are left out."""
+    """The models of *roster* a scheduled run covers; the caller keeps only the ones with
+    its switch on first. Published or not, they all run; only the API hides unpublished
+    ones. Dedicated endpoints and Guava's models are left out."""
     return [
         entry
         for entry in roster

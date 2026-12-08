@@ -4,8 +4,8 @@
 """Which arena providers cannot serve: no key configured here, or the last latency
 probe proved the key dead.
 
-The probe calls every collected TTS model each tick, so its results already answer the
-second question. Reading them keeps the arena free of health state of its own, and of
+The probe calls every TTS model with latency on each tick, so its results already answer
+the second question for those. Reading them keeps the arena free of health state of its own, and of
 the races that come with sharing state across instances. A provider returns to pairing
 when a later probe synthesizes for it.
 """
