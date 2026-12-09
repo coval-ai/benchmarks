@@ -1,7 +1,7 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""The S2S fetch queue: simulations Corral started that we haven't got scores for yet."""
+"""The S2S fetch queue and the scores the worker moves out of it."""
 
 from __future__ import annotations
 
@@ -45,3 +45,56 @@ async def enqueue(pool: AsyncConnectionPool[Any], simulation: Simulation) -> Non
                 simulation.started_at,
             ),
         )
+
+
+async def queued(pool: AsyncConnectionPool[Any]) -> list[Simulation]:
+    """Every simulation still waiting on scores, oldest first."""
+    async with pool.connection() as conn:
+        rows = await (
+            await conn.execute(
+                """
+                SELECT simulation_id, provider, model, test_set, test_case, persona, started_at
+                FROM benchmarks_v2.s2s_fetch_queue
+                ORDER BY started_at
+                """
+            )
+        ).fetchall()
+    return [Simulation.model_validate(row) for row in rows]
+
+
+async def save(
+    pool: AsyncConnectionPool[Any],
+    simulation: Simulation,
+    values: dict[str, float],
+    *,
+    done: bool,
+) -> None:
+    """Write *simulation*'s scores, replacing any it already has, and dequeue it when *done*."""
+    async with pool.connection() as conn, conn.transaction():
+        for metric, value in values.items():
+            await conn.execute(
+                """
+                INSERT INTO benchmarks_v2.s2s_results
+                    (simulation_id, metric, value, provider, model, test_set,
+                     test_case, persona, started_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (simulation_id, metric)
+                    DO UPDATE SET value = EXCLUDED.value, fetched_at = now()
+                """,
+                (
+                    simulation.simulation_id,
+                    metric,
+                    value,
+                    simulation.provider,
+                    simulation.model,
+                    simulation.test_set,
+                    simulation.test_case,
+                    simulation.persona,
+                    simulation.started_at,
+                ),
+            )
+        if done:
+            await conn.execute(
+                "DELETE FROM benchmarks_v2.s2s_fetch_queue WHERE simulation_id = %s",
+                (simulation.simulation_id,),
+            )
