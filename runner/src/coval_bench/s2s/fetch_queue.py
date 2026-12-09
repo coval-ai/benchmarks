@@ -41,7 +41,7 @@ async def fetch_queued(
             )
             resp.raise_for_status()
             metrics: list[dict[str, Any]] = resp.json().get("metrics") or []
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, ValueError) as exc:
             logger.warning(
                 "s2s_fetch_failed", simulation_id=simulation.simulation_id, error=str(exc)
             )
