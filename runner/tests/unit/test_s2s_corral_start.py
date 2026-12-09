@@ -15,6 +15,7 @@ from coval_bench.s2s.corral_start import (
     CorralStartError,
     catalog_models,
     corral_args,
+    model_lists,
     runnable_models,
     running_execution,
     start_corral,
@@ -345,6 +346,15 @@ def test_runnable_models_are_the_catalog_plus_the_private_list(
     _public(monkeypatch, frozenset({"acme/talk-2"}))
     monkeypatch.setattr("coval_bench.gcs.read_json", lambda bucket, key: _LISTED)
     assert runnable_models("gs://b/list.json") == frozenset({"acme/talk-2", "hush/quiet-1"})
+
+
+def test_the_two_lists_are_kept_apart(monkeypatch: pytest.MonkeyPatch) -> None:
+    _public(monkeypatch, frozenset({"acme/talk-2"}))
+    monkeypatch.setattr("coval_bench.gcs.read_json", lambda bucket, key: _LISTED)
+    assert model_lists("gs://b/list.json") == (
+        frozenset({"acme/talk-2"}),
+        frozenset({"hush/quiet-1"}),
+    )
 
 
 def test_no_private_list_set_leaves_the_catalog(monkeypatch: pytest.MonkeyPatch) -> None:

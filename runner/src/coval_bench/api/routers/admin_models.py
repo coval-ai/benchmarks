@@ -47,7 +47,9 @@ from coval_bench.db.registry_store import (
 )
 from coval_bench.registries import Benchmark, Gender, Visibility
 from coval_bench.registries.metrics import METRIC_EXCLUSIONS
+from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.registries.provider_keys import provider_names
+from coval_bench.s2s.corral_start import model_lists
 from coval_bench.s2s.sync_trigger import start_s2s_sync
 
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_coval_admin)])
@@ -143,6 +145,32 @@ async def _validate_model(candidate: NewModel | ModelRecord, store: RegistryStor
             raise HTTPException(422, "voice pool ids must be distinct")
 
 
+async def _require_listed(candidate: NewModel | ModelRecord, settings: Settings) -> None:
+    """Refuse an S2S model Corral runs unless exactly one model list names it.
+
+    No private list set skips this.
+    """
+    uri = settings.listed_models_uri.strip()
+    if (
+        not uri
+        or candidate.modality is not Benchmark.S2S
+        or candidate.architecture is not Architecture.SPEECH_TO_SPEECH
+        or candidate.orchestration is Orchestration.PLATFORM
+    ):
+        return
+    lists = await asyncio.to_thread(model_lists, uri)
+    if lists is None:
+        raise HTTPException(503, "the model lists are unavailable, so the name was not checked")
+    public, private = lists
+    name = f"{candidate.provider}/{candidate.model}"
+    if name in public and name in private:
+        raise HTTPException(
+            422, f"{name} is in both Corral's catalog and the private model list; keep it in one"
+        )
+    if name not in public and name not in private:
+        raise HTTPException(422, f"{name} is not in Corral's catalog or the private model list")
+
+
 def _rename_warnings(before: ModelRecord, after: ModelRecord) -> list[str]:
     """Code references a rename leaves pointing at the old or new key."""
     old = (before.provider, before.model)
@@ -219,6 +247,7 @@ async def create_model(
 ) -> ModelRecord:
     """Validate and insert a model, and start the S2S sync when it joins the daily runs."""
     await _validate_model(new, store)
+    await _require_listed(new, settings)
     try:
         record = await store.insert_model(new, user_id=user_id, org_id=org_id, email=email)
     except DuplicateKey as exc:
@@ -324,6 +353,8 @@ async def update_model(
     changes = with_switches(changes)
     candidate = ModelRecord.model_validate({**current.model_dump(), **changes})
     await _validate_model(candidate, store)
+    if (candidate.provider, candidate.model) != (current.provider, current.model):
+        await _require_listed(candidate, settings)
     try:
         result = await store.update_model(
             model_id,

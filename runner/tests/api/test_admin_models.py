@@ -633,6 +633,85 @@ async def test_tag_creation_is_coval_gated(client: AsyncClient) -> None:
     assert (await client.get("/v1/tags")).json() == {"tags": [body]}
 
 
+_LISTS = "gs://b/list.json"
+_Lists = tuple[frozenset[str], frozenset[str]]
+
+
+@pytest.fixture
+def listed(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> dict[str, _Lists | None]:
+    found: dict[str, _Lists | None] = {_LISTS: (frozenset({"anyone/s2s-1"}), frozenset())}
+    app.state.settings = app.state.settings.model_copy(update={"listed_models_uri": _LISTS})
+    monkeypatch.setattr(admin_models, "model_lists", lambda uri: found[uri])
+    return found
+
+
+async def test_an_s2s_model_on_the_lists_is_created(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    assert (await _post_s2s(client)).status_code == 201
+
+
+async def test_an_s2s_model_off_the_lists_is_refused(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    response = await _post_model(
+        client, modality="S2S", provider="anyone", model="s2s-typo", architecture="speech-to-speech"
+    )
+    assert response.status_code == 422
+    assert "anyone/s2s-typo is not in" in response.json()["detail"]
+
+
+async def test_an_s2s_model_on_both_lists_is_refused(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    listed[_LISTS] = (frozenset({"anyone/s2s-1"}), frozenset({"anyone/s2s-1"}))
+    response = await _post_s2s(client)
+    assert response.status_code == 422
+    assert "in both" in response.json()["detail"]
+
+
+async def test_unreadable_lists_refuse_an_s2s_model(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    listed[_LISTS] = None
+    assert (await _post_s2s(client)).status_code == 503
+
+
+async def test_the_lists_do_not_gate_platforms_or_other_modalities(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    platform = await _post_model(
+        client,
+        modality="S2S",
+        provider="anyone",
+        model="pinned",
+        architecture="speech-to-speech",
+        orchestration="platform",
+    )
+    assert platform.status_code == 201
+    assert (await _post_model(client, model="stt-1")).status_code == 201
+
+
+async def test_an_s2s_rename_must_stay_on_the_lists(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    created = (await _post_s2s(client)).json()
+    renamed = await _patch(client, created["id"], created["updated_at"], {"model": "s2s-2"})
+    assert renamed.status_code == 422
+    listed[_LISTS] = (frozenset({"anyone/s2s-1"}), frozenset({"anyone/s2s-2"}))
+    renamed = await _patch(client, created["id"], created["updated_at"], {"model": "s2s-2"})
+    assert renamed.status_code == 200
+
+
+async def test_an_s2s_model_off_the_lists_can_still_be_edited(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    created = (await _post_s2s(client)).json()
+    listed[_LISTS] = (frozenset(), frozenset())
+    edited = await _patch(client, created["id"], created["updated_at"], {"collected": False})
+    assert edited.status_code == 200
+
+
 _SYNC_JOB = "projects/p/locations/r/jobs/s2s-sync"
 
 
