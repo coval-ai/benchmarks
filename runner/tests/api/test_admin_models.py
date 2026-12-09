@@ -703,6 +703,33 @@ async def test_an_s2s_rename_must_stay_on_the_lists(
     assert renamed.status_code == 200
 
 
+async def test_a_platform_cannot_become_an_unlisted_s2s_model(
+    client: AsyncClient, listed: dict[str, _Lists | None]
+) -> None:
+    created = (
+        await _post_model(
+            client,
+            modality="S2S",
+            provider="anyone",
+            model="s2s-typo",
+            architecture="speech-to-speech",
+            orchestration="platform",
+        )
+    ).json()
+    edited = await _patch(
+        client, created["id"], created["updated_at"], {"orchestration": "harness"}
+    )
+    assert edited.status_code == 422
+
+
+async def test_lists_that_hang_refuse_an_s2s_model(
+    client: AsyncClient, listed: dict[str, _Lists | None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(admin_models, "_LISTS_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(admin_models, "model_lists", lambda uri: time.sleep(0.2))
+    assert (await _post_s2s(client)).status_code == 503
+
+
 async def test_an_s2s_model_off_the_lists_can_still_be_edited(
     client: AsyncClient, listed: dict[str, _Lists | None]
 ) -> None:

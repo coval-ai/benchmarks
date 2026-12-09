@@ -217,10 +217,12 @@ def model_lists(listed_models_uri: str) -> tuple[frozenset[str], frozenset[str]]
     if not listed_models_uri:
         return public, frozenset()
     try:
-        listed, _ = read_listed_models(listed_models_uri)
+        listed, problems = read_listed_models(listed_models_uri)
     except (ValueError, RuntimeError, OSError, GoogleAPIError, GoogleAuthError) as exc:
         logger.warning("corral_private_models_unavailable", error=type(exc).__name__)
         return None
+    if problems:
+        logger.warning("corral_private_models_invalid", invalid=problems)
     return public, frozenset(f"{entry.provider}/{entry.name}" for entry in listed)
 
 

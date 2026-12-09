@@ -72,6 +72,7 @@ _SYNC_NOT_STARTED = (
     "the S2S daily runs were not updated now; the next daily sync will pick this change up"
 )
 _SYNC_START_TIMEOUT_S = 15.0
+_LISTS_TIMEOUT_S = 15.0
 
 
 def _model_out(record: ModelRecord, history: list[ModelChange]) -> AdminModelOut:
@@ -145,20 +146,29 @@ async def _validate_model(candidate: NewModel | ModelRecord, store: RegistryStor
             raise HTTPException(422, "voice pool ids must be distinct")
 
 
+def _corral_runs(model: NewModel | ModelRecord) -> bool:
+    """Whether Corral runs this model itself: speech-to-speech S2S that is not a platform."""
+    return (
+        model.modality is Benchmark.S2S
+        and model.architecture is Architecture.SPEECH_TO_SPEECH
+        and model.orchestration is not Orchestration.PLATFORM
+    )
+
+
 async def _require_listed(candidate: NewModel | ModelRecord, settings: Settings) -> None:
     """Refuse an S2S model Corral runs unless exactly one model list names it.
 
     No private list set skips this.
     """
     uri = settings.listed_models_uri.strip()
-    if (
-        not uri
-        or candidate.modality is not Benchmark.S2S
-        or candidate.architecture is not Architecture.SPEECH_TO_SPEECH
-        or candidate.orchestration is Orchestration.PLATFORM
-    ):
+    if not uri or not _corral_runs(candidate):
         return
-    lists = await asyncio.to_thread(model_lists, uri)
+    try:
+        lists = await asyncio.wait_for(
+            asyncio.to_thread(model_lists, uri), timeout=_LISTS_TIMEOUT_S
+        )
+    except TimeoutError:
+        lists = None
     if lists is None:
         raise HTTPException(503, "the model lists are unavailable, so the name was not checked")
     public, private = lists
@@ -353,7 +363,8 @@ async def update_model(
     changes = with_switches(changes)
     candidate = ModelRecord.model_validate({**current.model_dump(), **changes})
     await _validate_model(candidate, store)
-    if (candidate.provider, candidate.model) != (current.provider, current.model):
+    renamed = (candidate.provider, candidate.model) != (current.provider, current.model)
+    if renamed or not _corral_runs(current):
         await _require_listed(candidate, settings)
     try:
         result = await store.update_model(
