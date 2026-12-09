@@ -129,6 +129,7 @@ async def results(
                 FROM benchmarks_v2.s2s_results
                 WHERE (%(model)s::text IS NULL OR model = %(model)s)
                   AND (%(test_set)s::text IS NULL OR test_set = %(test_set)s)
+                  AND value NOT IN ('NaN', 'Infinity', '-Infinity')
                 ORDER BY started_at DESC, simulation_id, metric
                 LIMIT %(limit)s
                 """,

@@ -14,7 +14,7 @@ from starlette.requests import Request
 
 from coval_bench.api.deps import get_pool
 from coval_bench.api.ratelimit import limiter
-from coval_bench.api.schemas import ErrorResponse, S2SResultsResponse
+from coval_bench.api.schemas import ErrorResponse, S2SResultOut, S2SResultsResponse
 from coval_bench.api.v3_access import coval_only
 from coval_bench.db.s2s_store import Simulation, enqueue, results
 
@@ -46,8 +46,7 @@ async def list_results(
 ) -> S2SResultsResponse:
     """The newest fetched scores, one row per simulation and metric. ``limit`` counts rows."""
     try:
-        return S2SResultsResponse(
-            results=await results(pool, model=model, test_set=test_set, limit=limit)
-        )
+        rows = await results(pool, model=model, test_set=test_set, limit=limit)
     except psycopg.Error as exc:
         raise HTTPException(503, "s2s results are unavailable") from exc
+    return S2SResultsResponse(results=[S2SResultOut(**row.model_dump()) for row in rows])

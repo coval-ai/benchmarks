@@ -134,6 +134,24 @@ async def test_results_come_back_newest_first_and_filter_by_model(
     ]
 
 
+async def test_a_stored_score_that_is_not_a_number_is_left_out(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
+    with psycopg.connect(_make_db_url(postgresql)) as conn:
+        conn.execute(
+            "INSERT INTO benchmarks_v2.s2s_results SELECT simulation_id, bad.metric, bad.value,"
+            " provider, model, test_set, test_case, persona, started_at, fetched_at"
+            " FROM benchmarks_v2.s2s_results, (VALUES ('m-nan', 'NaN'::float8),"
+            " ('m-inf', 'Infinity'::float8), ('m-neg', '-Infinity'::float8))"
+            " AS bad(metric, value)"
+        )
+
+    answer = await client.get("/v3/s2s/results", headers=COVAL_KEY)
+
+    assert [row["metric"] for row in answer.json()["results"]] == ["m-latency"]
+
+
 async def test_a_partner_key_cannot_read_results(client: AsyncClient, postgresql: Any) -> None:
     _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
     partner = {"Authorization": "Bearer ak_partner"}

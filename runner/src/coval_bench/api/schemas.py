@@ -20,7 +20,6 @@ from coval_bench.api.common import BenchmarkLiteral, StatisticLiteral, WindowLit
 from coval_bench.arena.domains import ArenaDomain
 from coval_bench.db.benchmark_store import RegisteredBenchmark
 from coval_bench.db.company_store import Company
-from coval_bench.db.s2s_store import Result
 from coval_bench.db.sweep_store import Timings
 from coval_bench.registries import (
     Architecture,
@@ -911,10 +910,25 @@ class ErrorOut(BaseModel):
     param: str | None = None
 
 
+class S2SResultOut(BaseModel):
+    """One metric Coval scored for a simulation."""
+
+    simulation_id: str
+    metric: str = Field(description="Coval's id for the metric. Opaque, not a display name.")
+    value: float
+    provider: str
+    model: str
+    test_set: str
+    test_case: str
+    persona: str
+    started_at: datetime
+    fetched_at: datetime
+
+
 class S2SResultsResponse(BaseModel):
     """Response schema for GET /v3/s2s/results."""
 
-    results: list[Result]
+    results: list[S2SResultOut]
 
 
 class ErrorResponse(BaseModel):
