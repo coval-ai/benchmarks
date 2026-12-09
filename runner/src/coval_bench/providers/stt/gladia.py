@@ -28,7 +28,7 @@ _CONNECT_URL = "https://eu.api.gladia.io"
 _ENDPOINTING_S = 0.05  # Gladia's accepted floor
 _INIT_TIMEOUT_S = 10.0
 _LOOKUP_ATTEMPTS = 3
-_LOOKUP_RETRY_S = 1.0
+_LOOKUP_RETRY_S = 10.0
 
 _session_id: ContextVar[str | None] = ContextVar("gladia_session_id", default=None)
 
