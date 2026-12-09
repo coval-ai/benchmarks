@@ -71,8 +71,11 @@ def test_publish_sends_one_coval_message(monkeypatch: pytest.MonkeyPatch) -> Non
     assert message["source"] == "coval"
     assert message["provider"] == "google"
     assert message["error"] == "HTTPStatusError 503"
-    assert "s2s-fetch-abc12" in message["logs_url"]
-    assert message["logs_url"].endswith("?project=p")
+    assert message["logs_url"] == (
+        "https://console.cloud.google.com/logs/query;"
+        "query=labels.%22run.googleapis.com%2Fexecution_name%22%3D%22s2s-fetch-abc12%22;"
+        "duration=P7D?project=p"
+    )
 
 
 def test_publish_failure_is_swallowed(monkeypatch: pytest.MonkeyPatch) -> None:
