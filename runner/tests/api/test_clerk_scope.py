@@ -160,8 +160,9 @@ def test_a_retired_model_and_its_old_name_stay_hidden_even_from_staff(
         benchmark=Benchmark.S2S,
         provider=XAI_1[0],
         model=XAI_1[1],
-        latency=False,
-        quality=False,
+        collected=False,
+        latency=True,
+        quality=True,
         visibility="partner",
     )
     models = [retired if (m.provider, m.model) == XAI_1 else m for m in _MODELS]

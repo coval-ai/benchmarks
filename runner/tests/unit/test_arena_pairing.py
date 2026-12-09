@@ -163,7 +163,7 @@ def test_select_pair_rejects_non_positive_scale() -> None:
 
 _LIVE = _gendered_model("live", "m")
 _OPTED_OUT = _gendered_model("shy", "m").model_copy(update={"arena_enabled": False})
-_PAUSED = _gendered_model("paused", "m").model_copy(update={"latency": False, "quality": False})
+_PAUSED = _gendered_model("paused", "m").model_copy(update={"collected": False})
 _EMBARGOED = _gendered_model("early", "m").model_copy(update={"visibility": "partner"})
 _NO_POOL = _model("tiers")
 _STT = RegisteredModel(

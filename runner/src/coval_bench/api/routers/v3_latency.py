@@ -125,7 +125,7 @@ async def get_latency(
     measured = {row["model_id"] for row in stats}
     for row in failures:
         model = models.get(row["model_id"])
-        if row["model_id"] in measured or model is None or not model.latency:
+        if row["model_id"] in measured or model is None or not (model.collected and model.latency):
             continue
         for code in _METRICS.get(row["modality"], ()):
             if wanted(row, code):

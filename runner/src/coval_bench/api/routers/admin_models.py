@@ -88,15 +88,11 @@ def _level(published: bool) -> Visibility:
 
 
 def with_switches(fields: dict[str, Any]) -> dict[str, Any]:
-    """*fields* with the older ``collected`` spelled as the two switches it sets, and a
-    switch sent as null left out."""
-    collected = fields.pop("collected", None)
-    if collected is not None:
-        fields["latency"] = fields["quality"] = collected
+    """*fields* with a switch sent as null left out."""
     return {
         field: value
         for field, value in fields.items()
-        if field not in ("latency", "quality") or value is not None
+        if field not in ("collected", "latency", "quality") or value is not None
     }
 
 
@@ -325,8 +321,6 @@ async def update_model(
     published = changes.pop("published", None)
     if published is not None and published != (current.visibility == "public"):
         changes.setdefault("visibility", _level(published))
-    if changes.get("collected") == current.collected:
-        del changes["collected"]
     changes = with_switches(changes)
     candidate = ModelRecord.model_validate({**current.model_dump(), **changes})
     await _validate_model(candidate, store)

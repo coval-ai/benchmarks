@@ -1194,7 +1194,7 @@ async def _fetch_with_stepfun_retired(
 
     fetch_one = AsyncMock(side_effect=_fetch_one)
     rows = [
-        m.model_copy(update={"latency": False, "quality": False}) if m.provider == "stepfun" else m
+        m.model_copy(update={"collected": False}) if m.provider == "stepfun" else m
         for m in _every_s2s_row()
     ]
     monkeypatch.setattr(fetch_v2v, "fetch_models", AsyncMock(return_value=rows))
@@ -1397,8 +1397,9 @@ async def test_fetch_and_write_filters_agents_and_allows_llm_without_v2v(
         benchmark=Benchmark.LLM,
         provider="paused",
         model="paused-agent",
-        latency=False,
-        quality=False,
+        collected=False,
+        latency=True,
+        quality=True,
         visibility="partner",
     )
     monkeypatch.setattr(fetch_v2v, "s2s_specs", lambda _s: (SPEC,))
@@ -1422,7 +1423,7 @@ async def test_fetch_and_write_filters_agents_and_allows_llm_without_v2v(
 
 def test_phonely_spec_is_the_llm_bank_text_agent() -> None:
     (spec,) = specs.llm_specs(
-        [PHONELY, PHONELY.model_copy(update={"latency": False, "quality": False})],
+        [PHONELY, PHONELY.model_copy(update={"collected": False})],
         {"phonely": "A1"},
     )
     assert spec == AgentSpec(
@@ -3511,7 +3512,7 @@ async def test_fetch_marks_a_failed_corral_lookup_failed_and_skips_retired_model
         coval_s2s_scenarios={"interruption-yield": yield_ids},
     )
     rows = [
-        m.model_copy(update={"latency": False, "quality": False}) if m.provider == "xai" else m
+        m.model_copy(update={"collected": False}) if m.provider == "xai" else m
         for m in _every_s2s_row()
     ]
     looked_up: list[str] = []

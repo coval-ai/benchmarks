@@ -140,8 +140,9 @@ def test_an_existing_row_is_left_as_it_is() -> None:
             provider="acme",
             model="model-a",
             visibility="public",
-            latency=False,
-            quality=False,
+            collected=False,
+            latency=True,
+            quality=True,
             architecture=Architecture.SPEECH_TO_SPEECH,
         ),
     )

@@ -4,9 +4,9 @@
 
 One ``RegisteredModel`` per ``(benchmark, provider, model)``. The rows live in
 ``benchmarks_v2.models`` and are read through ``db.registry_store.fetch_models``;
-the latency probe runs every entry with ``latency`` on, the quality sweep every
-entry with ``quality`` on, and the API serves only the ``published`` ones to the
-public.
+``collected`` is whether it runs at all. Of the collected STT and TTS entries the
+latency probe runs those with ``latency`` on and the quality sweep those with
+``quality`` on. The API serves only the ``published`` ones to the public.
 """
 
 from __future__ import annotations
@@ -121,8 +121,9 @@ class RegisteredModel(BaseModel, frozen=True, extra="forbid"):
     # unknown. Geo- or globally routed endpoints record where our runner's
     # traffic lands.
     region: Literal["us", "eu", "asia"] | None = None
-    # What we spend money on: latency puts it in the latency probe, quality in the
-    # quality sweeps.
+    # Whether we run it at all. S2S, LLM and the arena read only this.
+    collected: bool = True
+    # Which parts of a collected STT or TTS model run: the latency probe, the quality sweeps.
     latency: bool
     quality: bool
     # Who its results are served to: everyone, its own company and coval, or coval.
@@ -139,12 +140,6 @@ class RegisteredModel(BaseModel, frozen=True, extra="forbid"):
     architecture: Architecture | None = None
     orchestration: Orchestration | None = None
     version: int = 1
-
-    @property
-    def collected(self) -> bool:
-        """Whether either switch is on: S2S and LLM run it, the arena may pair it and the site
-        lists it as live."""
-        return self.latency or self.quality
 
     @property
     def published(self) -> bool:

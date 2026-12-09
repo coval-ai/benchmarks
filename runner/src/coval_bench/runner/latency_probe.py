@@ -275,7 +275,7 @@ async def run_latency_probes(
         benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
         rows = [(i, m) for i, m in await fetch_models_with_ids(pool) if m.benchmark is benchmark]
         ids = {(m.provider, m.model): i for i, m in rows}
-        models = _scheduled([m for _, m in rows if m.latency])
+        models = _scheduled([m for _, m in rows if m.collected and m.latency])
         if only:
             models = [m for m in models if f"{m.provider}/{m.model}" in only]
             missing = only - {f"{m.provider}/{m.model}" for m in models}

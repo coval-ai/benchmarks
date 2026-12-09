@@ -483,7 +483,9 @@ async def run_sweeps(
         ids = {(r.provider, r.model): r.id for r in records}
         roster = [_registered(r) for r in records]
         models = (
-            _named(roster, only, kind) if only else _scheduled([m for m in roster if m.quality])
+            _named(roster, only, kind)
+            if only
+            else _scheduled([m for m in roster if m.collected and m.quality])
         )
         entries = {ids[(m.provider, m.model)]: m for m in models}
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}

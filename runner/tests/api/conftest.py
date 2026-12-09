@@ -483,6 +483,11 @@ def _load_schema(**connect_kwargs: Any) -> None:
         )
         with patch.object(s2s_fetch, "op", SimpleNamespace(execute=conn.execute)):
             s2s_fetch.upgrade()
+        collected_switch = import_module(
+            "coval_bench.db.migrations.versions.20261209_0079_model_collected_switch"
+        )
+        with patch.object(collected_switch, "op", SimpleNamespace(execute=conn.execute)):
+            collected_switch.upgrade()
 
 
 TAG_VOCABULARY: tuple[tuple[str, str], ...] = (
@@ -521,10 +526,10 @@ def _insert_models(conn: psycopg.Connection[Any], models: Sequence[RegisteredMod
             """
             INSERT INTO benchmarks_v2.models
                 (modality, provider, model, voice, voices, creator, source, licensing,
-                 on_prem, region, arena_enabled, latency, quality, visibility, color,
-                 display_name, architecture, orchestration, updated_by_user_id)
+                 on_prem, region, arena_enabled, collected, latency, quality, visibility,
+                 color, display_name, architecture, orchestration, updated_by_user_id)
             VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                    'tests')
+                    %s, 'tests')
             RETURNING id
             """,
             (
@@ -539,6 +544,7 @@ def _insert_models(conn: psycopg.Connection[Any], models: Sequence[RegisteredMod
                 model.on_prem,
                 model.region,
                 model.arena_enabled,
+                model.collected,
                 model.latency,
                 model.quality,
                 model.visibility,

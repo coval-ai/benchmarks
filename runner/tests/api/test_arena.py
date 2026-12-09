@@ -416,8 +416,9 @@ async def test_leaderboard_hides_retired_models(client: AsyncClient, postgresql:
             provider="cartesia",
             model="sonic-old",
             voice="v",
-            latency=False,
-            quality=False,
+            collected=False,
+            latency=True,
+            quality=True,
             visibility="public",
         ),
     )

@@ -189,8 +189,9 @@ def test_who_sees_acmes_model(level: Visibility, running: bool, who_sees_it: set
         benchmark=Benchmark.STT,
         provider="acme",
         model="m",
+        collected=running,
         latency=False,
-        quality=running,
+        quality=True,
         visibility=level,
     )
     callers = (ANONYMOUS, OWNER, RIVAL, STAFF)

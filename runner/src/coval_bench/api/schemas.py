@@ -526,8 +526,8 @@ class AdminModelsResponse(BaseModel):
 class ModelCreate(BaseModel):
     """POST body for /v3/models. The defaults land the model unpublished.
 
-    ``latency`` puts it in the latency probe and ``quality`` in the quality runs; a
-    switch left out is on. ``collected`` is the older way to set both.
+    ``collected`` is whether it runs at all. For STT and TTS, ``latency`` puts it in the
+    latency probe and ``quality`` in the quality runs. A switch left out is on.
     """
 
     modality: Benchmark
@@ -568,8 +568,6 @@ class ModelPatch(BaseModel):
 
     ``color`` null returns the model to the site's built-in palette; ``display_name``
     null returns it to the site's built-in label. ``version`` only moves up by one.
-    ``collected`` is the older way to set ``latency`` and ``quality`` together, and is
-    only read when it differs from the model's.
     ``price_usd`` is per hour of audio for STT and per 1M characters for TTS; null clears it.
     """
 
