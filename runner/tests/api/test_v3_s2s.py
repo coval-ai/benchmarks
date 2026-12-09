@@ -72,3 +72,70 @@ async def test_a_partner_key_is_refused(client: AsyncClient, postgresql: Any) ->
     assert (await client.post(URL, json=SIMULATION, headers=partner)).status_code == 403
 
     assert _queued(postgresql) == []
+
+
+def _store(postgresql: Any, simulation_id: str, model: str, started_at: str) -> None:
+    with psycopg.connect(_make_db_url(postgresql)) as conn:
+        conn.execute(
+            "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, provider,"
+            " model, test_set, test_case, persona, started_at, fetched_at)"
+            " VALUES (%s, 'm-latency', 812.5, 'openai', %s, 'workflow-bank.v1', 'email-1',"
+            " 'calm', %s, '2026-12-08T10:00:00Z')",
+            (simulation_id, model, started_at),
+        )
+
+
+async def test_results_come_back_newest_first_and_filter_by_model(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
+    _store(postgresql, "sim-2", "grok-voice-3.0", "2026-12-08T09:05:00Z")
+    row = {
+        "metric": "m-latency",
+        "value": 812.5,
+        "provider": "openai",
+        "test_set": "workflow-bank.v1",
+        "test_case": "email-1",
+        "persona": "calm",
+        "fetched_at": "2026-12-08T10:00:00Z",
+    }
+    older = {
+        "simulation_id": "sim-1",
+        "model": "gpt-realtime-2",
+        "started_at": "2026-12-08T09:00:00Z",
+        **row,
+    }
+    newer = {
+        "simulation_id": "sim-2",
+        "model": "grok-voice-3.0",
+        "started_at": "2026-12-08T09:05:00Z",
+        **row,
+    }
+
+    everything = await client.get("/v3/s2s/results", headers=COVAL_KEY)
+    one_model = await client.get(
+        "/v3/s2s/results", params={"model": "gpt-realtime-2"}, headers=COVAL_KEY
+    )
+    newest = await client.get("/v3/s2s/results", params={"limit": 1}, headers=COVAL_KEY)
+    this_set = await client.get(
+        "/v3/s2s/results", params={"test_set": "workflow-bank.v1"}, headers=COVAL_KEY
+    )
+    other_set = await client.get(
+        "/v3/s2s/results", params={"test_set": "bank.v2"}, headers=COVAL_KEY
+    )
+
+    answers = (everything, one_model, newest, this_set, other_set)
+    assert [answer.json() for answer in answers] == [
+        {"results": [newer, older]},
+        {"results": [older]},
+        {"results": [newer]},
+        {"results": [newer, older]},
+        {"results": []},
+    ]
+
+
+async def test_a_partner_key_cannot_read_results(client: AsyncClient, postgresql: Any) -> None:
+    _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
+    partner = {"Authorization": "Bearer ak_partner"}
+
+    assert (await client.get("/v3/s2s/results", headers=partner)).status_code == 403
