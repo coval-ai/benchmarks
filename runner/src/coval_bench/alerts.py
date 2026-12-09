@@ -31,8 +31,10 @@ def _logs_url(topic: str) -> str | None:
     project = topic.split("/")[1] if topic.startswith("projects/") else ""
     if not execution or not project:
         return None
-    query = urllib.parse.quote(f'labels."run.googleapis.com/execution_name"="{execution}"')
-    return f"https://console.cloud.google.com/logs/query;query={query}?project={project}"
+    query = urllib.parse.quote(f'labels."run.googleapis.com/execution_name"="{execution}"', safe="")
+    return (
+        f"https://console.cloud.google.com/logs/query;query={query};duration=P7D?project={project}"
+    )
 
 
 def publish_coval_failure(
