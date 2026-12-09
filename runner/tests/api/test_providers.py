@@ -42,8 +42,9 @@ def _model(
         benchmark=benchmark,
         provider=provider,
         model=model,
-        latency=collected,
-        quality=collected,
+        collected=collected,
+        latency=True,
+        quality=True,
         visibility="public" if published else "partner",
         **fields,
     )

@@ -95,9 +95,9 @@ async def _seed_model(postgresql: Any, **overrides: Any) -> int:
         postgresql,
         """
         INSERT INTO benchmarks_v2.models
-            (modality, provider, model, voice, voices, region, latency, quality, visibility,
+            (modality, provider, model, voice, voices, region, collected, visibility,
              updated_by_user_id, updated_by_email)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'user_seed', 'seed@coval.dev')
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'user_seed', 'seed@coval.dev')
         RETURNING id
         """,
         (
@@ -107,7 +107,6 @@ async def _seed_model(postgresql: Any, **overrides: Any) -> int:
             fields["voice"],
             fields["voices"],
             fields["region"],
-            fields["collected"],
             fields["collected"],
             fields["visibility"],
         ),
@@ -319,19 +318,13 @@ async def test_a_stopped_model_may_name_a_dead_provider(client: AsyncClient) -> 
     assert revive.status_code == 422
 
 
-async def test_the_switches_are_set_apart_and_collected_sets_both(client: AsyncClient) -> None:
+async def test_collected_and_the_two_part_switches_are_set_apart(client: AsyncClient) -> None:
     created = (await _post_model(client, latency=False, quality=None)).json()
-    assert (created["latency"], created["quality"], created["collected"]) == (False, True, True)
-
-    same = await _patch(
-        client, created["id"], created["updated_at"], {"collected": True, "display_name": "One"}
-    )
-    created = same.json()["model"]
-    assert (created["latency"], created["quality"], created["display_name"]) == (False, True, "One")
+    assert (created["collected"], created["latency"], created["quality"]) == (True, False, True)
 
     off = await _patch(client, created["id"], created["updated_at"], {"collected": False})
     model = off.json()["model"]
-    assert (model["latency"], model["quality"], model["collected"]) == (False, False, False)
+    assert (model["collected"], model["latency"], model["quality"]) == (False, False, True)
 
 
 async def test_create_s2s_skips_the_provider_check(client: AsyncClient) -> None:

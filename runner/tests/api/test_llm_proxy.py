@@ -55,8 +55,9 @@ def _llm_model(provider: str, *, collected: bool) -> RegisteredModel:
         benchmark=Benchmark.LLM,
         provider=provider,
         model=f"{provider}-agent",
-        latency=collected,
-        quality=collected,
+        collected=collected,
+        latency=True,
+        quality=True,
         visibility="partner",
     )
 

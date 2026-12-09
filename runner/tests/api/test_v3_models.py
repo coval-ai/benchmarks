@@ -5,10 +5,7 @@
 
 from __future__ import annotations
 
-from importlib import import_module
-from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
 
 import psycopg
 import pytest
@@ -119,27 +116,6 @@ async def test_a_models_price_is_listed_and_is_null_before_the_column_exists(
 
     assert priced == {"open": 0.45, "free": None}
     assert unmigrated == {"open": None, "free": None}
-
-
-async def test_models_read_before_the_switches_migration_take_both_from_collected(
-    client: AsyncClient, postgresql: Any
-) -> None:
-    await _model(client, "acme", "open", "public")
-    await _model(client, "acme", "free", "public")
-    switches = import_module(
-        "coval_bench.db.migrations.versions.20261208_0077_model_latency_quality"
-    )
-    with psycopg.connect(_make_db_url(postgresql)) as conn:
-        conn.execute("UPDATE benchmarks_v2.models SET latency = false WHERE model = 'open'")
-        conn.execute(
-            "UPDATE benchmarks_v2.models SET latency = false, quality = false WHERE model = 'free'"
-        )
-        with patch.object(switches, "op", SimpleNamespace(execute=conn.execute)):
-            switches.downgrade()
-
-    unmigrated = {m["model"]: (m["latency"], m["quality"]) for m in await _models(client, None)}
-
-    assert unmigrated == {"open": (True, True), "free": (False, False)}
 
 
 async def test_staff_set_and_clear_a_models_price_without_changing_its_version(
