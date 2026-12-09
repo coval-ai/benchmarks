@@ -110,6 +110,36 @@ async def test_a_run_starts_on_everything_the_test_set_lists(
     ]
 
 
+async def test_a_run_can_name_its_model_instead_of_its_id(
+    client: AsyncClient, started: list[tuple[str, list[str]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from coval_bench.api.routers import admin_models
+
+    monkeypatch.setattr(admin_models, "_implemented_providers", lambda modality: None)
+    await _model(client, "talk", modality="STT")
+    await _model(client)
+    response = await _start_run(client, model="acme/talk", test_set="desk.v1")
+    assert response.status_code == 202
+    assert response.json()["model"] == "acme/talk-2"
+    assert len(started) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"test_set": "desk.v1"},
+        {"model_id": 1, "model": "acme/talk", "test_set": "desk.v1"},
+        {"model": "talk", "test_set": "desk.v1"},
+        {"model": "acme/talk/2", "test_set": "desk.v1"},
+    ],
+)
+async def test_a_run_names_one_model_one_way(
+    client: AsyncClient, started: list[tuple[str, list[str]]], body: dict[str, Any]
+) -> None:
+    assert (await _start_run(client, **body)).status_code == 422
+    assert started == []
+
+
 async def test_a_run_can_name_personas_and_metrics(
     client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:
@@ -253,6 +283,7 @@ async def test_an_unknown_model_or_test_set_is_not_found(
     client: AsyncClient, started: list[tuple[str, list[str]]]
 ) -> None:
     assert (await _start_run(client, model_id=999_999, test_set="desk.v1")).status_code == 404
+    assert (await _start_run(client, model="acme/nope", test_set="desk.v1")).status_code == 404
     model_id = await _model(client)
     assert (await _start_run(client, model_id=model_id, test_set="desk.v9")).status_code == 404
     assert started == []
