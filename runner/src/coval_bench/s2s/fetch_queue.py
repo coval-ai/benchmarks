@@ -4,12 +4,13 @@
 """Move scores for queued simulations from Coval into ``s2s_results`` (hourly Cloud Run job).
 
 A simulation leaves the queue once every metric Coval lists for it has a value, or a
-day after it started. Only numeric values are stored, keyed by Coval's metric id.
+day after it started. Only finite numbers are stored, keyed by Coval's metric id.
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -17,7 +18,7 @@ import click
 import httpx
 import structlog
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from coval_bench.config import get_settings
 from coval_bench.db.conn import lifespan_pool
@@ -33,6 +34,11 @@ GIVE_UP_AFTER = timedelta(days=1)
 class _Metric(BaseModel):
     metric_id: str
     value: float | str | list[Any] | None = None
+
+    @field_validator("value")
+    @classmethod
+    def _not_a_number_is_unscored(cls, value: object) -> object:
+        return None if isinstance(value, float) and not math.isfinite(value) else value
 
 
 class _Metrics(BaseModel):

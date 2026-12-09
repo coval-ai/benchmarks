@@ -122,3 +122,21 @@ async def test_a_malformed_reply_does_not_stop_the_pass(fetch_pg: psycopg.Connec
     await pool.close()
 
     assert _state(fetch_pg) == ([("sim-good", "judge", 0.5, "gpt-realtime-2")], [("sim-bad",)])
+
+
+async def test_a_score_that_is_not_a_number_counts_as_unscored(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-1", NOW - timedelta(hours=2)))
+    reply = b'{"metrics": [{"metric_id": "latency", "value": 640.0},' + (
+        b' {"metric_id": "judge", "value": NaN}, {"metric_id": "length", "value": Infinity}]}'
+    )
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=reply))
+
+    async with httpx.AsyncClient(base_url="https://coval.test", transport=transport) as coval:
+        await fetch_queued(pool, coval, NOW)
+    await pool.close()
+
+    assert _state(fetch_pg) == ([("sim-1", "latency", 640.0, "gpt-realtime-2")], [("sim-1",)])
