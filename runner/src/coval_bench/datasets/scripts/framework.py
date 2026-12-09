@@ -324,7 +324,7 @@ def run_build(
         _transcode_and_hash(selected, Path(work_dir), normalize=spec.normalize_audio)  # transcode
         manifest_json = _render_manifest(spec, selected)  # render manifest
         if dry_run:
-            print(manifest_json, end="")  # noqa: T201 (dry-run: emit manifest for inspection)
+            print(manifest_json, end="")
             return
         _upload_clips(selected, bucket, prefix=f"{spec.dataset_id}/audio", overwrite=overwrite)
     _write_manifest(manifest_json, spec.dataset_id)

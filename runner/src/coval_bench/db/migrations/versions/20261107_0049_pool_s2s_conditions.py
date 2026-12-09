@@ -1,6 +1,6 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: E501, S608
+# ruff: noqa: E501
 """Pool every condition of each S2S scenario version in the window views.
 
 ``benchmarks_v2.pooled_dataset_id`` is the one place that says which datasets pool:

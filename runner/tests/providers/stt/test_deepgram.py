@@ -18,7 +18,7 @@ import pytest
 from coval_bench.config import Settings
 from coval_bench.providers.stt.deepgram import DeepgramProvider
 from tests.providers.fakes import FakeWebSocket, fake_connect
-from tests.providers.stt.conftest import (  # noqa: E402
+from tests.providers.stt.conftest import (
     load_fixture_events,
     make_settings,
 )

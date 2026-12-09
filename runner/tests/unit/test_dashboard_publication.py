@@ -53,11 +53,11 @@ def test_failed_view_refresh_rolls_back_state_and_prior_views(
                 for view in WINDOW_VIEWS.values():
                     assert (
                         await (
-                            await conn.execute(  # noqa: S608
+                            await conn.execute(
                                 f"SELECT count(*) AS n FROM {view}"  # noqa: S608
                             )
                         ).fetchone()
-                    )["n"] == 0  # noqa: S608
+                    )["n"] == 0
         finally:
             await pool.close()
 

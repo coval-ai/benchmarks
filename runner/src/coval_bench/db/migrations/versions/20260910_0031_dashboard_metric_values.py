@@ -29,7 +29,7 @@ _PROJECTION_COLUMNS = """
 
 def upgrade() -> None:
     """Create the projection atomically; retry migration if a writer holds a lock."""
-    op.execute(  # noqa: S608
+    op.execute(
         """
         LOCK TABLE benchmarks_v2.metric_evaluations, benchmarks_v2.metric_values,
                    benchmarks_v2.metric_artifacts IN SHARE ROW EXCLUSIVE MODE NOWAIT;

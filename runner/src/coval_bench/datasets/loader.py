@@ -166,9 +166,9 @@ def _default_cache_dir() -> Path:
         probe.unlink()
         return candidate
     except OSError:
-        import tempfile  # noqa: PLC0415
+        import tempfile
 
-        fallback = Path(tempfile.gettempdir()) / "coval-bench"  # noqa: S108
+        fallback = Path(tempfile.gettempdir()) / "coval-bench"
         fallback.mkdir(parents=True, exist_ok=True)
         logger.warning(
             "cache_dir_not_writable",

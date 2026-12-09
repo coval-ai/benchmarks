@@ -1,6 +1,5 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: E501
 
 """Add per-turn timing captured by the Phonely LLM proxy."""
 

@@ -105,7 +105,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(platform_assets, "has_private_contract", lambda suite: True)
 
 
-def _client(handler: Any) -> VapiClient:  # noqa: ANN401
+def _client(handler: Any) -> VapiClient:
     return VapiClient("vapi-key", "https://api.vapi.ai", transport=httpx.MockTransport(handler))
 
 
@@ -725,7 +725,7 @@ def case(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Cas
 CLIENTS: dict[str, Any] = {"vapi": VapiClient, "telnyx": TelnyxClient, "retell": RetellClient}
 
 
-def _platform_client(case: Case, state: dict[str, Any]) -> Any:  # noqa: ANN401
+def _platform_client(case: Case, state: dict[str, Any]) -> Any:
     """A fake vendor API: serves the live agent, records the patch, and answers Telnyx's extras."""
     spec = spec_for(case.key)
     platform = platform_for(spec)

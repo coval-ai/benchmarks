@@ -1,6 +1,5 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: S608
 """Enforce normalized metric identities after the hydration release."""
 
 from __future__ import annotations

@@ -43,7 +43,7 @@ class CovalAdmin:
     email: str | None
 
 
-class UnknownApiKey(Exception):  # noqa: N818
+class UnknownApiKey(Exception):
     """Clerk doesn't know the key, or it is revoked or expired."""
 
 

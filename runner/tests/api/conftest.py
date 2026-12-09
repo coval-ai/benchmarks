@@ -57,8 +57,8 @@ from coval_bench.registries.provider_keys import PROVIDER_ENV
 from tests.roster import TEST_ROSTER
 
 ARENA_LABELER_KEY = "test-labeler-key"
-MOCK_TOOLS_KEY = "test-mock-tools-key"  # noqa: S105 — a fixture value, not a credential
-LLM_PROXY_KEY = "test-llm-proxy-key"  # noqa: S105 — a fixture value, not a credential
+MOCK_TOOLS_KEY = "test-mock-tools-key"
+LLM_PROXY_KEY = "test-llm-proxy-key"
 
 # The one early-access proof is a Clerk session token, so the app fixture wires a
 # whole stub instance: an issuer, an authorized party, a signing key the stubbed
@@ -248,7 +248,7 @@ def _load_schema(**connect_kwargs: Any) -> None:
                 f"CREATE TRIGGER {table}_guard_terminal BEFORE INSERT OR UPDATE OR DELETE "
                 f"ON benchmarks_v2.{table} FOR EACH ROW "
                 "EXECUTE FUNCTION benchmarks_v2.guard_terminal_metric_payload()"
-            )  # noqa: S608 — table names are fixed fixture constants.
+            )
         saved = import_module(
             "coval_bench.db.migrations.versions.20260914_0034_dashboard_aggregates"
         )
@@ -278,10 +278,10 @@ def _load_schema(**connect_kwargs: Any) -> None:
         with patch.object(metric_ids_migration, "op", SimpleNamespace(execute=conn.execute)):
             metric_ids_migration.upgrade()
         for table in ("metric_evaluations", "dashboard_metric_values", "metric_values_by_bucket"):
-            conn.execute(f"ALTER TABLE benchmarks_v2.{table} ALTER COLUMN metric_id SET NOT NULL")  # noqa: S608 — fixed fixture table names.
+            conn.execute(f"ALTER TABLE benchmarks_v2.{table} ALTER COLUMN metric_id SET NOT NULL")
             conn.execute(
                 f"ALTER TABLE benchmarks_v2.{table} VALIDATE CONSTRAINT {table}_metric_id_fkey"
-            )  # noqa: S608 — fixed fixture table names.
+            )
         closed_buckets = import_module(
             "coval_bench.db.migrations.versions.20261008_0044_closed_bucket_rollups"
         )

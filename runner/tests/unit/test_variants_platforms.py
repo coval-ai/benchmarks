@@ -40,7 +40,7 @@ def _routes(table: dict[str, dict[str, Any]], seen: list[tuple[str, str]]) -> Ha
     return handler
 
 
-def _get(client: httpx.Client) -> Any:  # noqa: ANN401
+def _get(client: httpx.Client) -> Any:
     return lambda path, params: client.get(path, params=params).json()
 
 

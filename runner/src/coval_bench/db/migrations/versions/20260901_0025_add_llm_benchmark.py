@@ -119,7 +119,7 @@ def downgrade() -> None:
     op.execute(f"SET LOCAL lock_timeout = '{_LOCK_TIMEOUT}'")
     for table, column in _CHECKS:
         name = f"{table}_{column}_check"
-        op.execute(f"ALTER TABLE benchmarks_v2.{table} DROP CONSTRAINT IF EXISTS {name}")  # noqa: S608
+        op.execute(f"ALTER TABLE benchmarks_v2.{table} DROP CONSTRAINT IF EXISTS {name}")
         op.execute(
-            f"ALTER TABLE benchmarks_v2.{table} ADD CONSTRAINT {name} CHECK ({column} IN ({_NARROW}))"  # noqa: S608
+            f"ALTER TABLE benchmarks_v2.{table} ADD CONSTRAINT {name} CHECK ({column} IN ({_NARROW}))"
         )

@@ -125,6 +125,6 @@ async def close_all() -> None:
     for key, client in list(_CLIENTS.items()):
         try:
             await client.aclose()
-        except Exception as exc:  # noqa: BLE001 — best-effort teardown
+        except Exception as exc:
             logger.warning("http_client_close_failed", provider=key, exc_info=exc)
     _CLIENTS.clear()

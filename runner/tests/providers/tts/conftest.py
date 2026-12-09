@@ -169,7 +169,7 @@ class FakeAiohttpContent:
     def __init__(self, chunks: list[bytes]) -> None:
         self._chunks = chunks
 
-    async def iter_any(self) -> Any:  # noqa: ANN401
+    async def iter_any(self) -> Any:
         for chunk in self._chunks:
             yield chunk
 
