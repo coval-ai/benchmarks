@@ -17,6 +17,7 @@ import click
 import httpx
 import structlog
 from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel
 
 from coval_bench.config import get_settings
 from coval_bench.db.conn import lifespan_pool
@@ -29,6 +30,17 @@ logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
 GIVE_UP_AFTER = timedelta(days=1)
 
 
+class _Metric(BaseModel):
+    metric_id: str
+    value: float | str | list[Any] | None = None
+
+
+class _Metrics(BaseModel):
+    """Coval's reply to ``GET /simulations/{id}/metrics``."""
+
+    metrics: list[_Metric] = []
+
+
 async def fetch_queued(
     pool: AsyncConnectionPool[Any], client: httpx.AsyncClient, now: datetime
 ) -> None:
@@ -37,21 +49,18 @@ async def fetch_queued(
         expired = now - simulation.started_at > GIVE_UP_AFTER
         try:
             resp = await client.get(
-                f"/simulations/{simulation.simulation_id}/metrics", params={"page_size": 1000}
+                f"/simulations/{simulation.simulation_id}/metrics",
+                params={"page_size": 1000, "view": "BASIC"},
             )
             resp.raise_for_status()
-            metrics: list[dict[str, Any]] = resp.json().get("metrics") or []
+            metrics = _Metrics.model_validate_json(resp.content).metrics
         except (httpx.HTTPError, ValueError) as exc:
             logger.warning(
                 "s2s_fetch_failed", simulation_id=simulation.simulation_id, error=str(exc)
             )
             metrics = []
-        values = {
-            m["metric_id"]: float(m["value"])
-            for m in metrics
-            if isinstance(m.get("value"), int | float)
-        }
-        scored = bool(metrics) and all(m.get("value") is not None for m in metrics)
+        values = {m.metric_id: float(m.value) for m in metrics if isinstance(m.value, int | float)}
+        scored = bool(metrics) and all(m.value is not None for m in metrics)
         if expired and not scored:
             logger.warning("s2s_fetch_gave_up", simulation_id=simulation.simulation_id)
         await save(pool, simulation, values, done=scored or expired)

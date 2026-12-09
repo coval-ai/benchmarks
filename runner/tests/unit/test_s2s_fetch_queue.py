@@ -103,3 +103,22 @@ async def test_a_refetch_replaces_the_score(fetch_pg: psycopg.Connection[Any]) -
     await pool.close()
 
     assert _state(fetch_pg) == ([("sim-1", "judge", 0.5, "gpt-realtime-2")], [])
+
+
+async def test_a_malformed_reply_does_not_stop_the_pass(fetch_pg: psycopg.Connection[Any]) -> None:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-bad", NOW - timedelta(hours=3)))
+    await enqueue(pool, _simulation("sim-good", NOW - timedelta(hours=2)))
+    coval = _coval(
+        {
+            "sim-bad": [{"value": 1.0}],
+            "sim-good": [{"metric_id": "judge", "value": 0.5}],
+        }
+    )
+
+    async with coval:
+        await fetch_queued(pool, coval, NOW)
+    await pool.close()
+
+    assert _state(fetch_pg) == ([("sim-good", "judge", 0.5, "gpt-realtime-2")], [("sim-bad",)])
