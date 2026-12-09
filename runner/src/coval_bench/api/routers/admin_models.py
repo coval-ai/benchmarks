@@ -47,7 +47,9 @@ from coval_bench.db.registry_store import (
 )
 from coval_bench.registries import Benchmark, Gender, Visibility
 from coval_bench.registries.metrics import METRIC_EXCLUSIONS
+from coval_bench.registries.models import Architecture, Orchestration
 from coval_bench.registries.provider_keys import provider_names
+from coval_bench.s2s.corral_start import model_lists
 from coval_bench.s2s.sync_trigger import start_s2s_sync
 
 router = APIRouter(tags=["admin"], dependencies=[Depends(require_coval_admin)])
@@ -70,6 +72,7 @@ _SYNC_NOT_STARTED = (
     "the S2S daily runs were not updated now; the next daily sync will pick this change up"
 )
 _SYNC_START_TIMEOUT_S = 15.0
+_LISTS_TIMEOUT_S = 15.0
 
 
 def _model_out(record: ModelRecord, history: list[ModelChange]) -> AdminModelOut:
@@ -141,6 +144,41 @@ async def _validate_model(candidate: NewModel | ModelRecord, store: RegistryStor
             raise HTTPException(422, "a voice pool holds exactly one female and one male voice")
         if len({voice.id for voice in candidate.voices}) != len(candidate.voices):
             raise HTTPException(422, "voice pool ids must be distinct")
+
+
+def _corral_runs(model: NewModel | ModelRecord) -> bool:
+    """Whether Corral runs this model itself: speech-to-speech S2S that is not a platform."""
+    return (
+        model.modality is Benchmark.S2S
+        and model.architecture is Architecture.SPEECH_TO_SPEECH
+        and model.orchestration is not Orchestration.PLATFORM
+    )
+
+
+async def _require_listed(candidate: NewModel | ModelRecord, settings: Settings) -> None:
+    """Refuse an S2S model Corral runs unless exactly one model list names it.
+
+    No private list set skips this.
+    """
+    uri = settings.listed_models_uri.strip()
+    if not uri or not _corral_runs(candidate):
+        return
+    try:
+        lists = await asyncio.wait_for(
+            asyncio.to_thread(model_lists, uri), timeout=_LISTS_TIMEOUT_S
+        )
+    except TimeoutError:
+        lists = None
+    if lists is None:
+        raise HTTPException(503, "the model lists are unavailable, so the name was not checked")
+    public, private = lists
+    name = f"{candidate.provider}/{candidate.model}"
+    if name in public and name in private:
+        raise HTTPException(
+            422, f"{name} is in both Corral's catalog and the private model list; keep it in one"
+        )
+    if name not in public and name not in private:
+        raise HTTPException(422, f"{name} is not in Corral's catalog or the private model list")
 
 
 def _rename_warnings(before: ModelRecord, after: ModelRecord) -> list[str]:
@@ -219,6 +257,7 @@ async def create_model(
 ) -> ModelRecord:
     """Validate and insert a model, and start the S2S sync when it joins the daily runs."""
     await _validate_model(new, store)
+    await _require_listed(new, settings)
     try:
         record = await store.insert_model(new, user_id=user_id, org_id=org_id, email=email)
     except DuplicateKey as exc:
@@ -324,6 +363,9 @@ async def update_model(
     changes = with_switches(changes)
     candidate = ModelRecord.model_validate({**current.model_dump(), **changes})
     await _validate_model(candidate, store)
+    renamed = (candidate.provider, candidate.model) != (current.provider, current.model)
+    if renamed or not _corral_runs(current):
+        await _require_listed(candidate, settings)
     try:
         result = await store.update_model(
             model_id,

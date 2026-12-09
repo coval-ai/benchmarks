@@ -206,17 +206,30 @@ def catalog_models() -> frozenset[str] | None:
     return models
 
 
+def model_lists(listed_models_uri: str) -> tuple[frozenset[str], frozenset[str]] | None:
+    """Corral's public catalog and the private list, as provider/name; None when one can't be read.
+
+    The private list is empty when none is set.
+    """
+    public = catalog_models()
+    if public is None:
+        return None
+    if not listed_models_uri:
+        return public, frozenset()
+    try:
+        listed, problems = read_listed_models(listed_models_uri)
+    except (ValueError, RuntimeError, OSError, GoogleAPIError, GoogleAuthError) as exc:
+        logger.warning("corral_private_models_unavailable", error=type(exc).__name__)
+        return None
+    if problems:
+        logger.warning("corral_private_models_invalid", invalid=problems)
+    return public, frozenset(f"{entry.provider}/{entry.name}" for entry in listed)
+
+
 def runnable_models(listed_models_uri: str) -> frozenset[str] | None:
     """The S2S models Corral can run: its public catalog plus the private list, when one is set.
 
     None when either can't be read, so the caller skips the check.
     """
-    public = catalog_models()
-    if public is None or not listed_models_uri:
-        return public
-    try:
-        listed, _ = read_listed_models(listed_models_uri)
-    except (ValueError, RuntimeError, OSError, GoogleAPIError, GoogleAuthError) as exc:
-        logger.warning("corral_private_models_unavailable", error=type(exc).__name__)
-        return None
-    return public | {f"{entry.provider}/{entry.name}" for entry in listed}
+    lists = model_lists(listed_models_uri)
+    return None if lists is None else lists[0] | lists[1]
