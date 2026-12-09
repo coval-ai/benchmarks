@@ -19,14 +19,14 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from google.api_core.exceptions import GoogleAPIError
 from google.auth.exceptions import GoogleAuthError
 from psycopg_pool import AsyncConnectionPool
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from coval_bench.api.clerk import CovalAdmin
 from coval_bench.api.deps import get_pool, get_settings, require_coval_admin
 from coval_bench.api.internal import never_shared
 from coval_bench.config import Settings
 from coval_bench.db.metric_store import MetricStore
-from coval_bench.db.registry_store import RegistryStore
+from coval_bench.db.registry_store import ModelRecord, RegistryStore
 from coval_bench.registries import Benchmark
 from coval_bench.s2s.corral_start import (
     CorralStartError,
@@ -49,17 +49,25 @@ _MAP_TIMEOUT_S = 10.0
 class AdminRunCreate(BaseModel):
     """One run to start. A list left out means everything the test set lists.
 
+    The model is named by ``model_id`` or by ``model`` as ``provider/name``, never both.
     ``sample`` is how many test cases to run; left out runs them all.
     """
 
     model_config = ConfigDict(extra="forbid")
 
-    model_id: int
+    model_id: int | None = None
+    model: str | None = Field(default=None, pattern=r"^[^/\s]+/[^/\s]+$")
     test_set: str = Field(min_length=1)
     personas: list[str] | None = Field(default=None, min_length=1)
     metrics: list[str] | None = Field(default=None, min_length=1)
     sample: int | None = Field(default=None, ge=1)
     force: bool = False
+
+    @model_validator(mode="after")
+    def _one_model(self) -> AdminRunCreate:
+        if (self.model_id is None) == (self.model is None):
+            raise ValueError("give model or model_id, not both")
+        return self
 
 
 class AdminRunOut(BaseModel):
@@ -105,6 +113,16 @@ async def _block_duplicate(job: str, model: str, test_set: str) -> None:
         )
 
 
+async def _model(body: AdminRunCreate, store: RegistryStore) -> ModelRecord | None:
+    """The row the request names, by id or by its S2S ``provider/name``."""
+    if body.model_id is not None:
+        return await store.get_model(body.model_id)
+    for record in await store.list_models():
+        if record.modality is Benchmark.S2S and f"{record.provider}/{record.model}" == body.model:
+            return record
+    return None
+
+
 @router.post("/admin/runs", response_model=AdminRunOut, status_code=202)
 async def start_admin_run(
     body: AdminRunCreate,
@@ -118,7 +136,7 @@ async def start_admin_run(
     job = settings.corral_job.strip()
     if not job or not settings.s2s_scenario_map_uri.strip():
         raise HTTPException(503, "starting runs is not set up")
-    record = await RegistryStore(pool).get_model(body.model_id)
+    record = await _model(body, RegistryStore(pool))
     if record is None or record.modality is not Benchmark.S2S:
         raise HTTPException(404, "no such S2S model")
     try:
