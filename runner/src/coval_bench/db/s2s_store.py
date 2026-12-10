@@ -11,6 +11,8 @@ from typing import Any
 from psycopg_pool import AsyncConnectionPool
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from coval_bench.registries import Metric
+
 
 class Simulation(BaseModel):
     """One simulation Corral started on Coval."""
@@ -119,7 +121,10 @@ async def save(
 async def results(
     pool: AsyncConnectionPool[Any], *, model: str | None, test_set: str | None, limit: int
 ) -> list[Result]:
-    """The newest scores, up to *limit* rows, for one *model* or *test_set* when given."""
+    """The newest scores, up to *limit* rows, for one *model* or *test_set* when given.
+
+    Only rows stored under one of our metric codes come back.
+    """
     async with pool.connection() as conn:
         rows = await (
             await conn.execute(
@@ -130,10 +135,16 @@ async def results(
                 WHERE (%(model)s::text IS NULL OR model = %(model)s)
                   AND (%(test_set)s::text IS NULL OR test_set = %(test_set)s)
                   AND value NOT IN ('NaN', 'Infinity', '-Infinity')
+                  AND metric = ANY(%(metrics)s)
                 ORDER BY started_at DESC, simulation_id, metric
                 LIMIT %(limit)s
                 """,
-                {"model": model, "test_set": test_set, "limit": limit},
+                {
+                    "model": model,
+                    "test_set": test_set,
+                    "limit": limit,
+                    "metrics": [metric.value for metric in Metric],
+                },
             )
         ).fetchall()
     return [

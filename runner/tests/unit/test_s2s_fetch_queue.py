@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import psycopg
+import pytest
 from pytest_postgresql.factories import postgresql
 
 from coval_bench.db.s2s_store import Simulation, enqueue
@@ -27,10 +28,12 @@ NAMES = metric_names(
             }
         },
         "interruption-yield": {
-            "v1": {"metric_ids": {"yielded": "m-yielded", "stop_latency": "m-stop"}}
+            "v1": {
+                "metric_ids": {"yielded": "m-yielded", "gate": "m-gate", "stop_latency": "m-stop"}
+            }
         },
-        "id-roulette": {"v1": {"metric_ids": {"corral_turn_latency": "m-turn"}}},
-        "broken": {"v1": None},
+        "id-roulette": {"v1": {"metric_ids": {"character_error_rate": "m-cer"}}},
+        "baseline-interruption": {"v1": {"metric_ids": {"both_answered": "m-both"}}},
     }
 )
 
@@ -187,10 +190,7 @@ async def test_a_test_set_scores_under_its_own_metric_names(
     await pool.close()
 
     assert _state(fetch_pg) == (
-        [
-            ("sim-1", "InterruptionYielded", 0.0, "gpt-realtime-2"),
-            ("sim-1", "StopLatency", 600.0, "gpt-realtime-2"),
-        ],
+        [("sim-1", "InterruptionYielded", 0.0, "gpt-realtime-2")],
         [],
     )
 
@@ -211,20 +211,20 @@ async def _fetch_one(
     return _state(fetch_pg)
 
 
-async def test_a_latency_already_in_milliseconds_is_stored_as_is(
+async def test_an_error_rate_fraction_is_stored_as_a_percentage(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
     state = await _fetch_one(
         fetch_pg,
         "id-roulette.v1",
         NOW - timedelta(hours=2),
-        [{"metric_id": "m-turn", "value": 640.0, "status": "COMPLETED"}],
+        [{"metric_id": "m-cer", "value": 0.25, "status": "COMPLETED"}],
     )
 
-    assert state == ([("sim-1", "CorralTurnLatency", 640.0, "gpt-realtime-2")], [])
+    assert state == ([("sim-1", "CharacterErrorRate", 25.0, "gpt-realtime-2")], [])
 
 
-async def test_a_metric_coval_skipped_does_not_hold_the_simulation(
+async def test_a_skipped_metric_or_an_unknown_verdict_does_not_hold_the_simulation(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
     state = await _fetch_one(
@@ -232,13 +232,13 @@ async def test_a_metric_coval_skipped_does_not_hold_the_simulation(
         "interruption-yield.v1",
         NOW - timedelta(hours=2),
         [
-            {"metric_id": "m-yielded", "value": "YES", "status": "COMPLETED"},
-            {"metric_id": "m-stop", "value": None, "status": "SKIPPED"},
-            {"metric_id": "m-unmapped", "value": None, "status": "IN_PROGRESS"},
+            {"metric_id": "m-yielded", "value": "UNKNOWN", "status": "COMPLETED"},
+            {"metric_id": "m-gate", "value": None, "status": "SKIPPED"},
+            {"metric_id": "m-stop", "value": None, "status": "IN_PROGRESS"},
         ],
     )
 
-    assert state == ([("sim-1", "InterruptionYielded", 100.0, "gpt-realtime-2")], [])
+    assert state == ([], [])
 
 
 async def test_a_test_set_the_map_does_not_have_stays_queued(
@@ -254,17 +254,35 @@ async def test_a_test_set_the_map_does_not_have_stays_queued(
     assert state == ([], [("sim-1",)])
 
 
-async def test_a_verdict_outside_the_contract_stores_no_score(
+@pytest.mark.parametrize(
+    ("metrics", "stored"),
+    [
+        (
+            [{"metric_id": "m-yielded", "value": "N/A"}, {"metric_id": "m-gate", "value": 1.0}],
+            ("sim-1", "InterruptionCueLanded", 1.0, "gpt-realtime-2"),
+        ),
+        (
+            [{"metric_id": "m-gate", "value": "soon"}, {"metric_id": "m-yielded", "value": "YES"}],
+            ("sim-1", "InterruptionYielded", 100.0, "gpt-realtime-2"),
+        ),
+    ],
+)
+async def test_a_value_outside_the_contract_keeps_the_simulation_queued(
+    fetch_pg: psycopg.Connection[Any], metrics: list[dict[str, Any]], stored: tuple[Any, ...]
+) -> None:
+    state = await _fetch_one(fetch_pg, "interruption-yield.v1", NOW - timedelta(hours=2), metrics)
+
+    assert state == ([stored], [("sim-1",)])
+
+
+async def test_a_test_set_with_nothing_we_store_leaves_the_queue(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
     state = await _fetch_one(
         fetch_pg,
-        "interruption-yield.v1",
+        "baseline-interruption.v1",
         NOW - timedelta(hours=2),
-        [
-            {"metric_id": "m-yielded", "value": "N/A", "status": "COMPLETED"},
-            {"metric_id": "m-stop", "value": 0.6, "status": "COMPLETED"},
-        ],
+        [{"metric_id": "m-both", "value": "YES", "status": "COMPLETED"}],
     )
 
-    assert state == ([("sim-1", "StopLatency", 600.0, "gpt-realtime-2")], [])
+    assert state == ([], [])
