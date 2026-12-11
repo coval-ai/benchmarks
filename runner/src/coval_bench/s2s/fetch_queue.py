@@ -6,15 +6,18 @@
 A score is stored under our metric's code and on our scale, using the same names and
 conversions as the run fetch; a metric we have no code for is left out. A simulation
 leaves the queue once each metric we store has a score, was skipped by Coval or got an
-UNKNOWN verdict, or a day after it started. One whose test set isn't in the scenario
-map waits out the day.
+UNKNOWN verdict, when Coval failed or cancelled the call, or a day after it started. One
+whose test set isn't in the scenario map waits out the day. Each one leaving is logged
+and counted with how it ended (``Outcome``).
 """
 
 from __future__ import annotations
 
 import asyncio
 import math
+from collections import Counter
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from typing import Any
 
 import click
@@ -23,6 +26,7 @@ import structlog
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, TypeAdapter, field_validator
 
+from coval_bench import telemetry
 from coval_bench.config import get_settings
 from coval_bench.db.conn import lifespan_pool
 from coval_bench.db.s2s_store import queued, save
@@ -34,6 +38,20 @@ from coval_bench.s2s.scenario_map import metric_codes, read_scenario_map
 logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
 
 GIVE_UP_AFTER = timedelta(days=1)
+CALL_FAILED = frozenset({"FAILED", "CANCELLED"})
+
+
+class Outcome(StrEnum):
+    """How a simulation left the queue."""
+
+    SCORES_STORED = "scores_stored"
+    CALL_FAILED_AT_COVAL = "call_failed_at_coval"
+    SCORES_NEVER_ARRIVED = "scores_never_arrived"
+    TEST_SET_NOT_IN_SCENARIO_MAP = "test_set_not_in_scenario_map"
+    TEST_SET_STORES_NO_METRICS = "test_set_stores_no_metrics"
+    COVAL_GAVE_NO_SCORE = "coval_gave_no_score"
+    SCORE_UNREADABLE = "score_unreadable"
+    COVAL_API_UNREACHABLE = "coval_api_unreachable"
 
 
 class _TestSet(BaseModel):
@@ -67,6 +85,18 @@ class _Metrics(BaseModel):
     metrics: list[_Metric] = []
 
 
+async def _call_failed(client: httpx.AsyncClient, simulation_id: str) -> bool:
+    """Whether Coval ended the call as failed or cancelled; False when it can't say."""
+    try:
+        resp = await client.get(f"/simulations/{simulation_id}")
+        resp.raise_for_status()
+        status = resp.json().get("simulation", {}).get("status")
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        logger.warning("s2s_fetch_failed", simulation_id=simulation_id, error=str(exc))
+        return False
+    return status in CALL_FAILED
+
+
 async def fetch_queued(
     pool: AsyncConnectionPool[Any],
     client: httpx.AsyncClient,
@@ -74,8 +104,11 @@ async def fetch_queued(
     names: dict[str, dict[str, str]],
 ) -> None:
     """One pass over the queue. *names* is ``metric_names`` of the scenario map."""
-    for simulation in await queued(pool):
+    simulations = await queued(pool)
+    outcomes: Counter[Outcome] = Counter()
+    for simulation in simulations:
         expired = now - simulation.started_at > GIVE_UP_AFTER
+        unreachable = False
         try:
             resp = await client.get(
                 f"/simulations/{simulation.simulation_id}/metrics",
@@ -88,13 +121,18 @@ async def fetch_queued(
                 "s2s_fetch_failed", simulation_id=simulation.simulation_id, error=str(exc)
             )
             metrics = []
+            unreachable = True
         ids = names.get(simulation.test_set, {})
         codes = metric_codes(simulation.test_set)
         values: dict[str, float] = {}
         unsettled = not metrics
+        ours = unreadable = False
         for metric in metrics:
             code = codes.get(ids.get(metric.metric_id, ""))
-            if code is None or (metric.value is None and metric.status == "SKIPPED"):
+            if code is None:
+                continue
+            ours = True
+            if metric.value is None and metric.status == "SKIPPED":
                 continue
             score: float | None = None
             try:
@@ -108,6 +146,7 @@ async def fetch_queued(
             if score is None:
                 unsettled = True
                 if metric.value is not None:
+                    unreadable = True
                     logger.warning(
                         "s2s_value_invalid",
                         simulation_id=simulation.simulation_id,
@@ -117,13 +156,48 @@ async def fetch_queued(
                 continue
             values[code.value] = score
         scored = not unsettled and simulation.test_set in names
-        if expired and not scored:
+        failed = (
+            not metrics and not unreachable and await _call_failed(client, simulation.simulation_id)
+        )
+        outcome: Outcome | None = None
+        if scored and values:
+            outcome = Outcome.SCORES_STORED
+        elif scored:
+            outcome = Outcome.COVAL_GAVE_NO_SCORE if ours else Outcome.TEST_SET_STORES_NO_METRICS
+        elif failed:
+            outcome = Outcome.CALL_FAILED_AT_COVAL
+        elif expired and unreachable:
+            outcome = Outcome.COVAL_API_UNREACHABLE
+        elif expired and simulation.test_set not in names:
+            outcome = Outcome.TEST_SET_NOT_IN_SCENARIO_MAP
+        elif expired:
+            outcome = Outcome.SCORE_UNREADABLE if unreadable else Outcome.SCORES_NEVER_ARRIVED
+        await save(pool, simulation, values, done=outcome is not None)
+        if outcome is None:
+            continue
+        outcomes[outcome] += 1
+        telemetry.record_s2s_fetch(
+            provider=simulation.provider,
+            model=simulation.model,
+            test_set=simulation.test_set,
+            outcome=outcome,
+        )
+        if outcome is not Outcome.SCORES_STORED:
             logger.warning(
                 "s2s_fetch_gave_up",
                 simulation_id=simulation.simulation_id,
+                provider=simulation.provider,
+                model=simulation.model,
                 test_set=simulation.test_set,
+                test_case=simulation.test_case,
+                outcome=outcome,
             )
-        await save(pool, simulation, values, done=scored or expired)
+    logger.info(
+        "s2s_fetch_pass",
+        queued=len(simulations),
+        still_waiting=len(simulations) - sum(outcomes.values()),
+        **{outcome.value: count for outcome, count in outcomes.items()},
+    )
 
 
 async def _main() -> None:

@@ -17,6 +17,9 @@ Call :func:`configure_metrics` once at process startup and
   model's total is short by those items.
 * ``sweep_queued{kind}`` — the items every sweep of that kind has queued with
   tries to spare, reported at the end of each run whatever it was limited to.
+* ``s2s_fetch_results{provider, model, test_set, outcome}`` — one increment per
+  simulation leaving the S2S fetch queue; ``outcome`` is how it ended
+  (``coval_bench.s2s.fetch_queue.Outcome``), not one of the values below.
 
 ``outcome`` is ``ok``, ``provider`` for a failure that's the provider's, or what
 went wrong on our side: ``auth``, ``credit``, ``rate_limit``, or ``ours`` for
@@ -50,6 +53,7 @@ ITEMS_COUNTER = "benchmark_items"
 PROBES_COUNTER = "probe_results"
 SWEEP_ITEMS_COUNTER = "sweep_items"
 SWEEP_QUEUED_GAUGE = "sweep_queued"
+S2S_FETCH_COUNTER = "s2s_fetch_results"
 GCP_METRICS_ENDPOINT = "https://telemetry.googleapis.com/v1/metrics"
 GCP_MAX_POINTS_PER_REQUEST = 200
 
@@ -58,6 +62,7 @@ _items: OtelCounter | None = None
 _probes: OtelCounter | None = None
 _sweep_items: OtelCounter | None = None
 _sweep_queued: Any | None = None
+_s2s_fetch: OtelCounter | None = None
 
 
 def build_resource(settings: Settings, service_name: str = SERVICE_NAME) -> Resource:
@@ -93,7 +98,7 @@ def _build_reader(exporter_name: str) -> MetricReader:
 
 def configure_metrics(settings: Settings, *, readers: Sequence[MetricReader] | None = None) -> None:
     """Build the meter provider and counters; *readers* overrides the configured exporter."""
-    global _provider, _items, _probes, _sweep_items, _sweep_queued
+    global _provider, _items, _probes, _sweep_items, _sweep_queued, _s2s_fetch
     shutdown_metrics()
 
     if readers is None:
@@ -123,13 +128,16 @@ def configure_metrics(settings: Settings, *, readers: Sequence[MetricReader] | N
     _sweep_queued = meter.create_gauge(
         SWEEP_QUEUED_GAUGE, unit="1", description="Items a sweep run left queued"
     )
+    _s2s_fetch = meter.create_counter(
+        S2S_FETCH_COUNTER, unit="1", description="Simulations leaving the S2S fetch queue"
+    )
 
 
 def shutdown_metrics() -> None:
     """Flush and release the provider. Safe to call when nothing is configured."""
-    global _provider, _items, _probes, _sweep_items, _sweep_queued
+    global _provider, _items, _probes, _sweep_items, _sweep_queued, _s2s_fetch
     provider, _provider, _items = _provider, None, None
-    _probes = _sweep_items = _sweep_queued = None
+    _probes = _sweep_items = _sweep_queued = _s2s_fetch = None
     if provider is None:
         return
     try:
@@ -188,6 +196,11 @@ def record_probe(*, kind: str, provider: str, model: str, outcome: str) -> None:
 def record_sweep_item(*, kind: str, provider: str, model: str, outcome: str) -> None:
     """Count one sweep item that got an outcome."""
     _count(_sweep_items, kind=kind, provider=provider, model=model, outcome=outcome)
+
+
+def record_s2s_fetch(*, provider: str, model: str, test_set: str, outcome: str) -> None:
+    """Count one simulation leaving the S2S fetch queue."""
+    _count(_s2s_fetch, provider=provider, model=model, test_set=test_set, outcome=outcome)
 
 
 def record_sweep_queued(*, kind: str, queued: int) -> None:
