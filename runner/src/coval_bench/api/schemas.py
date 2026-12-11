@@ -914,7 +914,7 @@ class S2SResultOut(BaseModel):
     """One metric Coval scored for a simulation."""
 
     simulation_id: str
-    metric: str = Field(description="Coval's id for the metric. Opaque, not a display name.")
+    metric: str = Field(description="Our name for the metric, with the value on our scale.")
     value: float
     provider: str
     model: str

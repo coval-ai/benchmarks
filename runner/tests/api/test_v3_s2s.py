@@ -79,7 +79,7 @@ def _store(postgresql: Any, simulation_id: str, model: str, started_at: str) -> 
         conn.execute(
             "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, provider,"
             " model, test_set, test_case, persona, started_at, fetched_at)"
-            " VALUES (%s, 'm-latency', 812.5, 'openai', %s, 'workflow-bank.v1', 'email-1',"
+            " VALUES (%s, 'V2V', 812.5, 'openai', %s, 'workflow-bank.v1', 'email-1',"
             " 'calm', %s, '2026-12-08T10:00:00Z')",
             (simulation_id, model, started_at),
         )
@@ -91,7 +91,7 @@ async def test_results_come_back_newest_first_and_filter_by_model(
     _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
     _store(postgresql, "sim-2", "grok-voice-3.0", "2026-12-08T09:05:00Z")
     row = {
-        "metric": "m-latency",
+        "metric": "V2V",
         "value": 812.5,
         "provider": "openai",
         "test_set": "workflow-bank.v1",
@@ -142,14 +142,30 @@ async def test_a_stored_score_that_is_not_a_number_is_left_out(
         conn.execute(
             "INSERT INTO benchmarks_v2.s2s_results SELECT simulation_id, bad.metric, bad.value,"
             " provider, model, test_set, test_case, persona, started_at, fetched_at"
-            " FROM benchmarks_v2.s2s_results, (VALUES ('m-nan', 'NaN'::float8),"
-            " ('m-inf', 'Infinity'::float8), ('m-neg', '-Infinity'::float8))"
+            " FROM benchmarks_v2.s2s_results, (VALUES ('CallLength', 'NaN'::float8),"
+            " ('WER', 'Infinity'::float8), ('TTFS', '-Infinity'::float8))"
             " AS bad(metric, value)"
         )
 
     answer = await client.get("/v3/s2s/results", headers=COVAL_KEY)
 
-    assert [row["metric"] for row in answer.json()["results"]] == ["m-latency"]
+    assert [row["metric"] for row in answer.json()["results"]] == ["V2V"]
+
+
+async def test_a_row_stored_under_a_coval_metric_id_is_left_out(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
+    with psycopg.connect(_make_db_url(postgresql)) as conn:
+        conn.execute(
+            "INSERT INTO benchmarks_v2.s2s_results SELECT simulation_id, '8GPonLFMriefcEYRkZ8hLf',"
+            " 0.8125, provider, model, test_set, test_case, persona, started_at, fetched_at"
+            " FROM benchmarks_v2.s2s_results"
+        )
+
+    answer = await client.get("/v3/s2s/results", headers=COVAL_KEY)
+
+    assert [(row["metric"], row["value"]) for row in answer.json()["results"]] == [("V2V", 812.5)]
 
 
 async def test_a_partner_key_cannot_read_results(client: AsyncClient, postgresql: Any) -> None:

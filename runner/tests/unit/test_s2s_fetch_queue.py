@@ -9,15 +9,33 @@ from typing import Any
 
 import httpx
 import psycopg
+import pytest
 from pytest_postgresql.factories import postgresql
 
 from coval_bench.db.s2s_store import Simulation, enqueue
-from coval_bench.s2s.fetch_queue import fetch_queued
+from coval_bench.s2s.fetch_queue import fetch_queued, metric_names
 from tests.unit.conftest import apply_migrations, open_pool
 
 fetch_pg = postgresql("pg_proc")
 
 NOW = datetime(2026, 12, 8, 12, tzinfo=UTC)
+NAMES = metric_names(
+    {
+        "workflow-bank": {
+            "v1": {
+                "test_set_id": "TS1",
+                "metric_ids": {"latency": "m-latency", "judge": "m-judge", "new": "m-new"},
+            }
+        },
+        "interruption-yield": {
+            "v1": {
+                "metric_ids": {"yielded": "m-yielded", "gate": "m-gate", "stop_latency": "m-stop"}
+            }
+        },
+        "id-roulette": {"v1": {"metric_ids": {"character_error_rate": "m-cer"}}},
+        "baseline-interruption": {"v1": {"metric_ids": {"both_answered": "m-both"}}},
+    }
+)
 
 
 def _simulation(simulation_id: str, started_at: datetime) -> Simulation:
@@ -68,24 +86,27 @@ async def test_scores_land_and_finished_simulations_leave(
     coval = _coval(
         {
             "sim-done": [
-                {"metric_id": "latency", "value": 812.5},
-                {"metric_id": "verdict", "value": "PASS"},
+                {"metric_id": "m-latency", "value": 0.8125},
+                {"metric_id": "m-judge", "value": "YES"},
+                {"metric_id": "m-new", "value": 3.0},
+                {"metric_id": "m-unmapped", "value": 7.0},
             ],
             "sim-scoring": [
-                {"metric_id": "latency", "value": 640.0},
-                {"metric_id": "judge", "value": None},
+                {"metric_id": "m-latency", "value": 0.64},
+                {"metric_id": "m-judge", "value": None},
             ],
         }
     )
 
     async with coval:
-        await fetch_queued(pool, coval, NOW)
+        await fetch_queued(pool, coval, NOW, NAMES)
     await pool.close()
 
     assert _state(fetch_pg) == (
         [
-            ("sim-done", "latency", 812.5, "gpt-realtime-2"),
-            ("sim-scoring", "latency", 640.0, "gpt-realtime-2"),
+            ("sim-done", "V2V", 812.5, "gpt-realtime-2"),
+            ("sim-done", "WorkflowAdherence", 100.0, "gpt-realtime-2"),
+            ("sim-scoring", "V2V", 640.0, "gpt-realtime-2"),
         ],
         [("sim-scoring",)],
     )
@@ -98,11 +119,11 @@ async def test_a_refetch_replaces_the_score(fetch_pg: psycopg.Connection[Any]) -
 
     for value in (1.0, 0.5):
         await enqueue(pool, simulation)
-        async with _coval({"sim-1": [{"metric_id": "judge", "value": value}]}) as coval:
-            await fetch_queued(pool, coval, NOW)
+        async with _coval({"sim-1": [{"metric_id": "m-judge", "value": value}]}) as coval:
+            await fetch_queued(pool, coval, NOW, NAMES)
     await pool.close()
 
-    assert _state(fetch_pg) == ([("sim-1", "judge", 0.5, "gpt-realtime-2")], [])
+    assert _state(fetch_pg) == ([("sim-1", "WorkflowAdherence", 50.0, "gpt-realtime-2")], [])
 
 
 async def test_a_malformed_reply_does_not_stop_the_pass(fetch_pg: psycopg.Connection[Any]) -> None:
@@ -113,15 +134,18 @@ async def test_a_malformed_reply_does_not_stop_the_pass(fetch_pg: psycopg.Connec
     coval = _coval(
         {
             "sim-bad": [{"value": 1.0}],
-            "sim-good": [{"metric_id": "judge", "value": 0.5}],
+            "sim-good": [{"metric_id": "m-judge", "value": 0.5}],
         }
     )
 
     async with coval:
-        await fetch_queued(pool, coval, NOW)
+        await fetch_queued(pool, coval, NOW, NAMES)
     await pool.close()
 
-    assert _state(fetch_pg) == ([("sim-good", "judge", 0.5, "gpt-realtime-2")], [("sim-bad",)])
+    assert _state(fetch_pg) == (
+        [("sim-good", "WorkflowAdherence", 50.0, "gpt-realtime-2")],
+        [("sim-bad",)],
+    )
 
 
 async def test_a_score_that_is_not_a_number_counts_as_unscored(
@@ -130,13 +154,135 @@ async def test_a_score_that_is_not_a_number_counts_as_unscored(
     apply_migrations(fetch_pg)
     pool = await open_pool(fetch_pg)
     await enqueue(pool, _simulation("sim-1", NOW - timedelta(hours=2)))
-    reply = b'{"metrics": [{"metric_id": "latency", "value": 640.0},' + (
-        b' {"metric_id": "judge", "value": NaN}, {"metric_id": "length", "value": Infinity}]}'
+    reply = b'{"metrics": [{"metric_id": "m-latency", "value": 0.64},' + (
+        b' {"metric_id": "m-judge", "value": NaN}, {"metric_id": "m-new", "value": Infinity}]}'
     )
     transport = httpx.MockTransport(lambda request: httpx.Response(200, content=reply))
 
     async with httpx.AsyncClient(base_url="https://coval.test", transport=transport) as coval:
-        await fetch_queued(pool, coval, NOW)
+        await fetch_queued(pool, coval, NOW, NAMES)
     await pool.close()
 
-    assert _state(fetch_pg) == ([("sim-1", "latency", 640.0, "gpt-realtime-2")], [("sim-1",)])
+    assert _state(fetch_pg) == ([("sim-1", "V2V", 640.0, "gpt-realtime-2")], [("sim-1",)])
+
+
+async def test_a_test_set_scores_under_its_own_metric_names(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    simulation = _simulation("sim-1", NOW - timedelta(hours=2)).model_copy(
+        update={"test_set": "interruption-yield.v1"}
+    )
+    await enqueue(pool, simulation)
+    coval = _coval(
+        {
+            "sim-1": [
+                {"metric_id": "m-yielded", "value": "NO"},
+                {"metric_id": "m-stop", "value": 0.6},
+                {"metric_id": "m-latency", "value": 0.5},
+            ]
+        }
+    )
+
+    async with coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+
+    assert _state(fetch_pg) == (
+        [("sim-1", "InterruptionYielded", 0.0, "gpt-realtime-2")],
+        [],
+    )
+
+
+async def _fetch_one(
+    fetch_pg: psycopg.Connection[Any],
+    test_set: str,
+    started_at: datetime,
+    metrics: list[dict[str, Any]],
+) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    simulation = _simulation("sim-1", started_at).model_copy(update={"test_set": test_set})
+    await enqueue(pool, simulation)
+    async with _coval({"sim-1": metrics}) as coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+    return _state(fetch_pg)
+
+
+async def test_an_error_rate_fraction_is_stored_as_a_percentage(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "id-roulette.v1",
+        NOW - timedelta(hours=2),
+        [{"metric_id": "m-cer", "value": 0.25, "status": "COMPLETED"}],
+    )
+
+    assert state == ([("sim-1", "CharacterErrorRate", 25.0, "gpt-realtime-2")], [])
+
+
+async def test_a_skipped_metric_or_an_unknown_verdict_does_not_hold_the_simulation(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "interruption-yield.v1",
+        NOW - timedelta(hours=2),
+        [
+            {"metric_id": "m-yielded", "value": "UNKNOWN", "status": "COMPLETED"},
+            {"metric_id": "m-gate", "value": None, "status": "SKIPPED"},
+            {"metric_id": "m-stop", "value": None, "status": "IN_PROGRESS"},
+        ],
+    )
+
+    assert state == ([], [])
+
+
+async def test_a_test_set_the_map_does_not_have_stays_queued(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "interruption-yield.v2",
+        NOW - timedelta(hours=2),
+        [{"metric_id": "m-yielded", "value": "YES", "status": "COMPLETED"}],
+    )
+
+    assert state == ([], [("sim-1",)])
+
+
+@pytest.mark.parametrize(
+    ("metrics", "stored"),
+    [
+        (
+            [{"metric_id": "m-yielded", "value": "N/A"}, {"metric_id": "m-gate", "value": 1.0}],
+            ("sim-1", "InterruptionCueLanded", 1.0, "gpt-realtime-2"),
+        ),
+        (
+            [{"metric_id": "m-gate", "value": "soon"}, {"metric_id": "m-yielded", "value": "YES"}],
+            ("sim-1", "InterruptionYielded", 100.0, "gpt-realtime-2"),
+        ),
+    ],
+)
+async def test_a_value_outside_the_contract_keeps_the_simulation_queued(
+    fetch_pg: psycopg.Connection[Any], metrics: list[dict[str, Any]], stored: tuple[Any, ...]
+) -> None:
+    state = await _fetch_one(fetch_pg, "interruption-yield.v1", NOW - timedelta(hours=2), metrics)
+
+    assert state == ([stored], [("sim-1",)])
+
+
+async def test_a_test_set_with_nothing_we_store_leaves_the_queue(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "baseline-interruption.v1",
+        NOW - timedelta(hours=2),
+        [{"metric_id": "m-both", "value": "YES", "status": "COMPLETED"}],
+    )
+
+    assert state == ([], [])
