@@ -782,7 +782,7 @@ class QualityOut(BaseModel):
     metric_version: str
     value: float | None
     unit: Literal["percent"] = "percent"
-    errors: int
+    errors: float
     reference_units: int
     sample_count: int
     expected_sample_count: int
@@ -829,7 +829,7 @@ class SweepScoreOut(BaseModel):
 
     metric: str
     metric_version: str
-    errors: int
+    errors: float
     reference_units: int
 
 

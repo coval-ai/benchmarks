@@ -38,7 +38,7 @@ class Timings:
 class Score:
     metric: str
     metric_version: str
-    errors: int
+    errors: float
     reference_units: int
 
 
