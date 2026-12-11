@@ -69,7 +69,6 @@ coval-build-dataset = "coval_bench.datasets.scripts.build:build"
 dev = [
     "pytest>=8",
     "pytest-asyncio>=0.23",
-    "httpx>=0.27",
     "ty>=1.0",
     "ruff>=0.5",
     "types-requests>=2.32",
@@ -107,13 +106,18 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S", "ANN", "RUF100"]
 # One prompt sample per source line, even past 100 chars
 "src/coval_bench/arena/prompts.py" = ["E501"]
 
-[tool.ruff.format]
-# defaults
-
 [tool.ty.rules]
 unused-ignore-comment = "error"
 possibly-unresolved-reference = "error"
 possibly-missing-import = "error"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+addopts = "-ra --strict-markers"
+markers = [
+    "live: requires live provider API keys (deselect with -m \"not live\")",
+    "e2e: end-to-end tests requiring full stack",
+]
 
 [tool.coverage.run]
 source = ["src/coval_bench"]

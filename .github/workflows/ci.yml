@@ -46,14 +46,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: runner/uv.lock
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
       - name: Install dependencies
         working-directory: runner
-        run: uv sync --frozen --dev
+        run: uv sync --locked --dev
 
       # -----------------------------------------------------------------------
       # Lint & format
@@ -128,11 +123,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: runner/uv.lock
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -140,7 +130,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: runner
-        run: uv sync --frozen --no-dev
+        run: uv sync --locked --no-dev
 
       - name: Generate API types
         run: bash scripts/generate_types.sh "${RUNNER_TEMP}/generated"
