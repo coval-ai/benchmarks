@@ -402,6 +402,47 @@ async def test_a_scheduled_run_scores_a_metric_the_stored_transcripts_never_had(
     ]
 
 
+async def test_a_metric_is_scored_only_while_it_is_collected(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scores = """SELECT r.sample_id, s.metric, s.errors, s.reference_units
+                FROM benchmarks_v2.sweep_scores s
+                JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+                ORDER BY r.sample_id, s.metric"""
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"})
+        pg_conn.execute("UPDATE benchmarks_v2.metrics SET collected = false")
+        pg_conn.commit()
+        await _run()
+        while_off = _query(pg_conn, scores)
+        pg_conn.execute("UPDATE benchmarks_v2.metrics SET collected = true WHERE code = 'WER'")
+        pg_conn.commit()
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert while_off == []
+    assert _query(pg_conn, scores) == [("s1", "WER", 0, 2), ("s2", "WER", 0, 2)]
+
+
+async def test_a_scheduled_run_leaves_an_older_model_versions_transcripts_unscored(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"})
+        await _run()
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
+        pg_conn.execute("UPDATE benchmarks_v2.models SET version = 2 WHERE provider = 'acme'")
+        pg_conn.commit()
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=0)
+    finally:
+        await pool.close()
+
+    assert _query(pg_conn, "SELECT DISTINCT metric FROM benchmarks_v2.sweep_scores") == [("WER",)]
+
+
 async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
