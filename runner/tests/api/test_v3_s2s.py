@@ -67,6 +67,29 @@ async def test_a_simulation_is_queued_once(client: AsyncClient, postgresql: Any)
     ]
 
 
+async def test_a_failed_call_is_recorded_on_its_queued_simulation(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    await client.post(URL, json=SIMULATION, headers=COVAL_KEY)
+    failure = {"failure": "went_silent"}
+
+    assert (
+        await client.post(f"{URL}/sim-1/failure", json=failure, headers=COVAL_KEY)
+    ).status_code == 204
+    assert (
+        await client.post(f"{URL}/sim-gone/failure", json=failure, headers=COVAL_KEY)
+    ).status_code == 204
+    assert (
+        await client.post(f"{URL}/sim-1/failure", json={"failure": "Not A Kind"}, headers=COVAL_KEY)
+    ).status_code == 400
+    partner = {"Authorization": "Bearer ak_partner"}
+    assert (
+        await client.post(f"{URL}/sim-1/failure", json=failure, headers=partner)
+    ).status_code == 403
+
+    assert [(row[0], row[-1]) for row in _queued(postgresql)] == [("sim-1", "went_silent")]
+
+
 async def test_a_partner_key_is_refused(client: AsyncClient, postgresql: Any) -> None:
     partner = {"Authorization": "Bearer ak_partner"}
     assert (await client.post(URL, json=SIMULATION, headers=partner)).status_code == 403

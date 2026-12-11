@@ -10,11 +10,16 @@ from typing import Any
 import httpx
 import psycopg
 import pytest
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 from pytest_postgresql.factories import postgresql
+from structlog.testing import capture_logs
 
-from coval_bench.db.s2s_store import Simulation, enqueue
+from coval_bench import telemetry
+from coval_bench.config import Settings
+from coval_bench.db.s2s_store import Simulation, enqueue, mark_failed
 from coval_bench.s2s.fetch_queue import fetch_queued, metric_names
 from tests.unit.conftest import apply_migrations, open_pool
+from tests.unit.test_telemetry import sums
 
 fetch_pg = postgresql("pg_proc")
 
@@ -286,3 +291,109 @@ async def test_a_test_set_with_nothing_we_store_leaves_the_queue(
     )
 
     assert state == ([], [])
+
+
+async def test_a_call_that_fails_after_some_scores_landed_loses_them(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-failed", NOW - timedelta(hours=2)))
+    coval = _coval(
+        {
+            "sim-failed": [
+                {"metric_id": "m-latency", "value": 0.64},
+                {"metric_id": "m-judge", "value": None},
+            ]
+        }
+    )
+
+    async with coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+        stored, _ = _state(fetch_pg)
+        await mark_failed(pool, "sim-failed", "went_silent")
+        await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+
+    assert [row[0] for row in stored] == ["sim-failed"]
+    assert _state(fetch_pg) == ([], [])
+
+
+async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    recent, old = NOW - timedelta(hours=2), NOW - timedelta(days=2)
+    queued = {
+        "sim-stored": ("workflow-bank.v1", recent),
+        "sim-failed": ("workflow-bank.v1", recent),
+        "sim-waiting": ("workflow-bank.v1", recent),
+        "sim-never": ("workflow-bank.v1", old),
+        "sim-unmapped": ("interruption-yield.v2", old),
+        "sim-none-ours": ("baseline-interruption.v1", recent),
+        "sim-unknown": ("interruption-yield.v1", recent),
+        "sim-unreadable": ("interruption-yield.v1", old),
+        "sim-unreachable": ("workflow-bank.v1", old),
+    }
+    for simulation_id, (test_set, started_at) in queued.items():
+        simulation = _simulation(simulation_id, started_at)
+        await enqueue(pool, simulation.model_copy(update={"test_set": test_set}))
+    await mark_failed(pool, "sim-failed", "went_silent")
+    await mark_failed(pool, "sim-not-queued", "went_silent")
+    coval = _coval(
+        {
+            "sim-stored": [{"metric_id": "m-judge", "value": "YES"}],
+            "sim-failed": [{"metric_id": "m-judge", "value": "YES"}],
+            "sim-waiting": [],
+            "sim-never": [{"metric_id": "m-judge", "value": None}],
+            "sim-unmapped": [{"metric_id": "m-yielded", "value": "YES"}],
+            "sim-none-ours": [{"metric_id": "m-both", "value": "YES"}],
+            "sim-unknown": [{"metric_id": "m-yielded", "value": "UNKNOWN"}],
+            "sim-unreadable": [{"metric_id": "m-gate", "value": "soon"}],
+        }
+    )
+    reader = InMemoryMetricReader()
+    telemetry.configure_metrics(
+        Settings(database_url="postgresql://u:p@localhost:5432/x"), readers=[reader]
+    )
+
+    try:
+        with capture_logs() as logs:
+            async with coval:
+                await fetch_queued(pool, coval, NOW, NAMES)
+        counted = sums(reader, telemetry.S2S_FETCH_COUNTER)
+    finally:
+        telemetry.shutdown_metrics()
+        await pool.close()
+
+    expected = {
+        "sim-stored": "scores_stored",
+        "sim-failed": "call_failed_in_corral",
+        "sim-never": "scores_never_arrived",
+        "sim-unmapped": "test_set_not_in_scenario_map",
+        "sim-none-ours": "test_set_stores_no_metrics",
+        "sim-unknown": "coval_gave_no_score",
+        "sim-unreadable": "score_unreadable",
+        "sim-unreachable": "coval_api_unreachable",
+    }
+    results, queue = _state(fetch_pg)
+    assert queue == [("sim-waiting",)]
+    assert "sim-failed" not in {row[0] for row in results}
+    (failed,) = [log for log in logs if log.get("simulation_id") == "sim-failed"]
+    assert failed["failure"] == "went_silent"
+    gave_up = {
+        log["simulation_id"]: (log["outcome"], log["model"], log["test_set"])
+        for log in logs
+        if log["event"] == "s2s_fetch_gave_up"
+    }
+    assert gave_up == {
+        simulation_id: (outcome, "gpt-realtime-2", queued[simulation_id][0])
+        for simulation_id, outcome in expected.items()
+        if outcome != "scores_stored"
+    }
+    assert sorted(dict(labels)["outcome"] for labels in counted) == sorted(expected.values())
+    assert sum(counted.values()) == len(expected)
+    (summary,) = [log for log in logs if log["event"] == "s2s_fetch_pass"]
+    assert (summary["queued"], summary["still_waiting"]) == (9, 1)
+    assert summary["call_failed_in_corral"] == 1

@@ -28,6 +28,12 @@ class Simulation(BaseModel):
     started_at: AwareDatetime
 
 
+class Queued(Simulation):
+    """A queued simulation, with what Corral said went wrong with the call if it failed."""
+
+    last_error: str | None = None
+
+
 class Result(BaseModel):
     """One metric Coval scored for a simulation."""
 
@@ -65,19 +71,29 @@ async def enqueue(pool: AsyncConnectionPool[Any], simulation: Simulation) -> Non
         )
 
 
-async def queued(pool: AsyncConnectionPool[Any]) -> list[Simulation]:
+async def mark_failed(pool: AsyncConnectionPool[Any], simulation_id: str, failure: str) -> None:
+    """Record what went wrong with a queued simulation's call; one not queued is ignored."""
+    async with pool.connection() as conn:
+        await conn.execute(
+            "UPDATE benchmarks_v2.s2s_fetch_queue SET last_error = %s WHERE simulation_id = %s",
+            (failure, simulation_id),
+        )
+
+
+async def queued(pool: AsyncConnectionPool[Any]) -> list[Queued]:
     """Every simulation still waiting on scores, oldest first."""
     async with pool.connection() as conn:
         rows = await (
             await conn.execute(
                 """
-                SELECT simulation_id, provider, model, test_set, test_case, persona, started_at
+                SELECT simulation_id, provider, model, test_set, test_case, persona, started_at,
+                       last_error
                 FROM benchmarks_v2.s2s_fetch_queue
                 ORDER BY started_at
                 """
             )
         ).fetchall()
-    return [Simulation.model_validate(row) for row in rows]
+    return [Queued.model_validate(row) for row in rows]
 
 
 async def save(
@@ -116,6 +132,17 @@ async def save(
                 "DELETE FROM benchmarks_v2.s2s_fetch_queue WHERE simulation_id = %s",
                 (simulation.simulation_id,),
             )
+
+
+async def discard(pool: AsyncConnectionPool[Any], simulation_id: str) -> None:
+    """Dequeue a simulation and delete any scores it already has."""
+    async with pool.connection() as conn, conn.transaction():
+        await conn.execute(
+            "DELETE FROM benchmarks_v2.s2s_results WHERE simulation_id = %s", (simulation_id,)
+        )
+        await conn.execute(
+            "DELETE FROM benchmarks_v2.s2s_fetch_queue WHERE simulation_id = %s", (simulation_id,)
+        )
 
 
 async def results(
