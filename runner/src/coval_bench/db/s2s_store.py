@@ -134,6 +134,17 @@ async def save(
             )
 
 
+async def discard(pool: AsyncConnectionPool[Any], simulation_id: str) -> None:
+    """Dequeue a simulation and delete any scores it already has."""
+    async with pool.connection() as conn, conn.transaction():
+        await conn.execute(
+            "DELETE FROM benchmarks_v2.s2s_results WHERE simulation_id = %s", (simulation_id,)
+        )
+        await conn.execute(
+            "DELETE FROM benchmarks_v2.s2s_fetch_queue WHERE simulation_id = %s", (simulation_id,)
+        )
+
+
 async def results(
     pool: AsyncConnectionPool[Any], *, model: str | None, test_set: str | None, limit: int
 ) -> list[Result]:

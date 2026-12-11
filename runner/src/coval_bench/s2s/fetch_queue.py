@@ -7,8 +7,8 @@ A score is stored under our metric's code and on our scale, using the same names
 conversions as the run fetch; a metric we have no code for is left out. A simulation
 leaves the queue once each metric we store has a score, was skipped by Coval or got an
 UNKNOWN verdict, or a day after it started. One whose call Corral says failed leaves
-without scores. One whose test set isn't in the scenario map waits out the day. Each one
-leaving is logged and counted with how it ended (``Outcome``).
+without scores, losing any it already had. One whose test set isn't in the scenario map
+waits out the day. Each one leaving is logged and counted with how it ended (``Outcome``).
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from pydantic import BaseModel, TypeAdapter, field_validator
 from coval_bench import telemetry
 from coval_bench.config import get_settings
 from coval_bench.db.conn import lifespan_pool
-from coval_bench.db.s2s_store import Queued, queued, save
+from coval_bench.db.s2s_store import Queued, discard, queued, save
 from coval_bench.logging import configure_logging
 from coval_bench.s2s.coval_runs import coval_client
 from coval_bench.s2s.rows import VALUE_MAPPERS, InvalidInstructionVerdict
@@ -117,7 +117,7 @@ async def fetch_queued(
     outcomes: Counter[Outcome] = Counter()
     for simulation in simulations:
         if simulation.last_error:
-            await save(pool, simulation, {}, done=True)
+            await discard(pool, simulation.simulation_id)
             outcomes[Outcome.CALL_FAILED_IN_CORRAL] += 1
             _left(simulation, Outcome.CALL_FAILED_IN_CORRAL)
             continue

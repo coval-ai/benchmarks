@@ -293,6 +293,32 @@ async def test_a_test_set_with_nothing_we_store_leaves_the_queue(
     assert state == ([], [])
 
 
+async def test_a_call_that_fails_after_some_scores_landed_loses_them(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-failed", NOW - timedelta(hours=2)))
+    coval = _coval(
+        {
+            "sim-failed": [
+                {"metric_id": "m-latency", "value": 0.64},
+                {"metric_id": "m-judge", "value": None},
+            ]
+        }
+    )
+
+    async with coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+        stored, _ = _state(fetch_pg)
+        await mark_failed(pool, "sim-failed", "went_silent")
+        await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+
+    assert [row[0] for row in stored] == ["sim-failed"]
+    assert _state(fetch_pg) == ([], [])
+
+
 async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
