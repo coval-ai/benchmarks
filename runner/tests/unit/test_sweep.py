@@ -404,6 +404,30 @@ async def test_a_scheduled_run_scores_a_metric_the_stored_transcripts_never_had(
     ]
 
 
+async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def counts(reference: str, transcript: str) -> tuple[int, int]:
+        raise ValueError("unscoreable")
+
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"}, lambda n: "hello world")
+        monkeypatch.setitem(sweep._SCORERS, Metric.CHARACTER_ERROR_RATE, counts)
+        summary = await _run()
+    finally:
+        await pool.close()
+
+    assert summary.scored == 2
+    assert _query(
+        pg_conn,
+        """SELECT r.sample_id, s.metric, s.errors, s.reference_units
+           FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           ORDER BY r.sample_id""",
+    ) == [("s1", "WER", 0, 2), ("s2", "WER", 0, 2)]
+
+
 async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

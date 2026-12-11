@@ -171,7 +171,8 @@ async def _rescore(kind: Kind, pool: Pool, manifests: Mapping[str, Manifest]) ->
     """Score the stored transcripts that have no score from this ``NORM_VERSION``.
 
     The new scores of a metric are stored together, next to any old ones. A transcript
-    that fails to score is logged and left for the next run.
+    that fails to score, or whose sample has left the manifest, is logged and left for the
+    next run.
     """
     references = {
         dataset_id: _references(kind, manifest) for dataset_id, manifest in manifests.items()
@@ -185,8 +186,15 @@ async def _rescore(kind: Kind, pool: Pool, manifests: Mapping[str, Manifest]) ->
         )
         scores = []
         for row in rows:
+            reference = references[row["dataset_id"]].get(row["sample_id"])
+            if reference is None:
+                logger.error(
+                    "sweep_result_reference_missing",
+                    dataset=row["dataset_id"],
+                    sample_id=row["sample_id"],
+                )
+                continue
             try:
-                reference = references[row["dataset_id"]][row["sample_id"]]
                 scores.append((row["result_id"], _score(metric, reference, row["transcript"])))
             except Exception:
                 logger.exception(
@@ -427,12 +435,16 @@ async def _work_sweep(
             audio_uri=output.audio_uri,
         )
         if result_id is not None and output.transcript is not None:
-            try:
-                scores = [_score(metric, item.reference, output.transcript) for metric in _SCORERS]
-            except Exception:
-                log.exception("sweep_item_not_scored")
-            else:
-                await store_scores(pool, [(result_id, score) for score in scores])
+            scores = []
+            for metric in _SCORERS:
+                try:
+                    score = _score(metric, item.reference, output.transcript)
+                except Exception:
+                    log.exception("sweep_item_not_scored", metric=metric)
+                else:
+                    scores.append((result_id, score))
+            if scores:
+                await store_scores(pool, scores)
                 summary.scored += 1
     if await complete_sweep(pool, sweep.id):
         summary.completed += 1
