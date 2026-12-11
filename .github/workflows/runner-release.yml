@@ -135,9 +135,9 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Resolve apt refresh week
+      - name: Resolve apt refresh day
         id: apt
-        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push ${{ matrix.image }} image
         id: build
@@ -147,7 +147,7 @@ jobs:
           file: runner/${{ matrix.dockerfile }}
           platforms: linux/amd64
           build-args: |
-            APT_REFRESH=${{ steps.apt.outputs.week }}
+            APT_REFRESH=${{ steps.apt.outputs.day }}
           pull: true
           push: true
           tags: ${{ env.IMAGE }}:${{ needs.context.outputs.deploy_sha }}
