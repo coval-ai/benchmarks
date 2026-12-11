@@ -22,7 +22,7 @@ from coval_bench.config import Settings
 from coval_bench.db.model_lock import model_claim
 from coval_bench.db.registry_store import NewModel, RegistryStore
 from coval_bench.providers.base import TranscriptionResult, TTSResult
-from coval_bench.registries import Benchmark, Gender, Source, Voice
+from coval_bench.registries import Benchmark, Gender, Metric, Source, Voice
 from coval_bench.runner import sweep
 from tests.unit.conftest import apply_migrations, open_pool
 
@@ -315,11 +315,14 @@ async def test_a_clean_transcript_is_scored_and_a_failed_call_is_not(
            FROM benchmarks_v2.sweep_scores s
            JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
            JOIN benchmarks_v2.sweeps w ON w.id = r.sweep_id
-           ORDER BY w.dataset_id, r.sample_id""",
+           ORDER BY w.dataset_id, r.sample_id, s.metric""",
     )
     assert scores == [
+        ("ds-1", "s1", "STT_TTS_CER", "5", 0, 11),
         ("ds-1", "s1", "WER", "5", 0, 2),
+        ("ds-1", "s2", "STT_TTS_CER", "5", 6, 11),
         ("ds-1", "s2", "WER", "5", 1, 2),
+        ("ds-2", "s2", "STT_TTS_CER", "5", 0, 11),
         ("ds-2", "s2", "WER", "5", 0, 2),
     ]
 
@@ -327,7 +330,7 @@ async def test_a_clean_transcript_is_scored_and_a_failed_call_is_not(
 async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_version(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    scores = """SELECT r.sample_id, s.metric_version, s.errors, s.reference_units
+    scores = """SELECT r.sample_id, s.metric, s.metric_version, s.errors, s.reference_units
                 FROM benchmarks_v2.sweep_scores s
                 JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
                 ORDER BY s.id"""
@@ -350,8 +353,111 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
         await pool.close()
 
     assert calls == [1, 2]
-    assert after_named == [("s1", "5", 0, 2), ("s2", "5", 1, 2)]
-    assert _query(pg_conn, scores) == [*after_named, ("s1", "6", 0, 2), ("s2", "6", 1, 2)]
+    assert after_named == [
+        ("s1", "WER", "5", 0, 2),
+        ("s1", "STT_TTS_CER", "5", 0, 11),
+        ("s2", "WER", "5", 1, 2),
+        ("s2", "STT_TTS_CER", "5", 6, 11),
+    ]
+    assert _query(pg_conn, scores) == [
+        *after_named,
+        ("s1", "WER", "6", 0, 2),
+        ("s2", "WER", "6", 1, 2),
+        ("s1", "STT_TTS_CER", "6", 0, 11),
+        ("s2", "STT_TTS_CER", "6", 6, 11),
+    ]
+
+
+async def test_a_scheduled_run_scores_a_metric_the_stored_transcripts_never_had(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pool = await _pool_with_model(pg_conn)
+    try:
+        calls = _wire(
+            monkeypatch,
+            tmp_path,
+            pool,
+            {"ds-1": "1.0.0"},
+            lambda n: ("hello world", "hello")[n - 1],
+        )
+        await _run()
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
+        pg_conn.commit()
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert calls == [1, 2]
+    assert _query(
+        pg_conn,
+        """SELECT r.sample_id, s.metric, s.errors, s.reference_units
+           FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           ORDER BY r.sample_id, s.metric""",
+    ) == [
+        ("s1", "STT_TTS_CER", 0, 11),
+        ("s1", "WER", 0, 2),
+        ("s2", "STT_TTS_CER", 6, 11),
+        ("s2", "WER", 1, 2),
+    ]
+
+
+async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def counts(reference: str, transcript: str) -> tuple[int, int]:
+        raise ValueError("unscoreable")
+
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"}, lambda n: "hello world")
+        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, counts)
+        summary = await _run()
+    finally:
+        await pool.close()
+
+    assert summary.scored == 2
+    assert _query(
+        pg_conn,
+        """SELECT r.sample_id, s.metric, s.errors, s.reference_units
+           FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           ORDER BY r.sample_id""",
+    ) == [("s1", "WER", 0, 2), ("s2", "WER", 0, 2)]
+
+
+async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def counts(reference: str, transcript: str) -> tuple[int, int]:
+        if transcript == "hello":
+            raise ValueError("unscoreable")
+        return 0, 11
+
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(
+            monkeypatch,
+            tmp_path,
+            pool,
+            {"ds-1": "1.0.0"},
+            lambda n: ("hello world", "hello")[n - 1],
+        )
+        await _run()
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
+        pg_conn.commit()
+        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, counts)
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert _query(
+        pg_conn,
+        """SELECT r.sample_id, s.errors, s.reference_units
+           FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           WHERE s.metric = 'STT_TTS_CER'""",
+    ) == [("s1", 0, 11)]
 
 
 async def test_a_run_out_of_time_leaves_the_rest_for_the_next_run(
@@ -665,12 +771,14 @@ async def test_a_tts_sweep_runs_each_prompt_in_each_voice_and_scores_the_whisper
     assert _query(pg_conn, _TTS_QUEUE) == []
     assert _query(
         pg_conn,
-        """SELECT r.voice, r.transcript, s.errors, s.reference_units, r.audio_uri
+        """SELECT r.voice, r.transcript, s.metric, s.errors, s.reference_units, r.audio_uri
            FROM benchmarks_v2.sweep_results r
-           JOIN benchmarks_v2.sweep_scores s ON s.sweep_result_id = r.id ORDER BY 1""",
+           JOIN benchmarks_v2.sweep_scores s ON s.sweep_result_id = r.id ORDER BY 1, 3""",
     ) == [
-        ("f1", "good morning", 0, 2, "gs://artifacts/sweeps/1/t1/f1.wav"),
-        ("m1", "good morning", 0, 2, "gs://artifacts/sweeps/1/t1/m1.wav"),
+        ("f1", "good morning", "STT_TTS_CER", 0, 12, "gs://artifacts/sweeps/1/t1/f1.wav"),
+        ("f1", "good morning", "WER", 0, 2, "gs://artifacts/sweeps/1/t1/f1.wav"),
+        ("m1", "good morning", "STT_TTS_CER", 0, 12, "gs://artifacts/sweeps/1/t1/m1.wav"),
+        ("m1", "good morning", "WER", 0, 2, "gs://artifacts/sweeps/1/t1/m1.wav"),
     ]
 
 

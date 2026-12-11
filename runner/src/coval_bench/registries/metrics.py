@@ -38,6 +38,7 @@ class Metric(StrEnum):
     EXPECTED_BEHAVIOR_ADHERENCE = "ExpectedBehaviorAdherence"
     WORKFLOW_ADHERENCE = "WorkflowAdherence"
     CHARACTER_ERROR_RATE = "CharacterErrorRate"
+    STT_TTS_CER = "STT_TTS_CER"
     TOOL_CALL_COUNT = "ToolCallCount"
     INTERRUPTION_CUE_LANDED = "InterruptionCueLanded"
     INTERRUPTION_YIELDED = "InterruptionYielded"
@@ -216,13 +217,20 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
     ),
     Metric.CHARACTER_ERROR_RATE: MetricSpec(
         display_name="Character Error Rate",
-        # S2S: Coval reports edits over the right value's length as a 0-1 fraction.
-        # STT/TTS: character edits over the normalized reference transcript.
+        # Coval reports edits over the right value's length as a 0-1 fraction.
         # Stored as a percentage like WER, and like WER it can exceed 100%.
         units="percent",
         direction=MetricDirection.LOWER_IS_BETTER,
         decimals=1,
-        benchmarks=frozenset({Benchmark.STT, Benchmark.TTS, Benchmark.S2S}),
+        benchmarks=frozenset({Benchmark.S2S}),
+        scored_from_text=True,
+    ),
+    Metric.STT_TTS_CER: MetricSpec(
+        display_name="STT/TTS Character Error Rate",
+        units="percent",
+        direction=MetricDirection.LOWER_IS_BETTER,
+        decimals=1,
+        benchmarks=frozenset({Benchmark.STT, Benchmark.TTS}),
         scored_from_text=True,
     ),
     Metric.TOOL_CALL_COUNT: MetricSpec(
@@ -354,6 +362,7 @@ METRIC_VALUE_CONTRACTS: dict[tuple[Metric, str], MetricValueContract] = {
         Metric.INTERRUPTION_CUE_LANDED,
         Metric.INTERRUPTION_YIELDED,
         Metric.BACKCHANNEL_CONTINUED,
+        Metric.STT_TTS_CER,
     )
 }
 METRIC_VALUE_CONTRACTS[(Metric.CHARACTER_ERROR_RATE, "v1")] = MetricValueContract(
