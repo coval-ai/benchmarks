@@ -40,6 +40,7 @@ def test_metric_values_match_stored_strings() -> None:
         "InterruptionCueLanded",
         "InterruptionYielded",
         "BackchannelContinued",
+        "STT_TTS_CER",
     }
 
 
@@ -65,6 +66,7 @@ def test_units_match_stored_strings() -> None:
         Metric.INTERRUPTION_CUE_LANDED: "count",
         Metric.INTERRUPTION_YIELDED: "percent",
         Metric.BACKCHANNEL_CONTINUED: "percent",
+        Metric.STT_TTS_CER: "percent",
     }
     assert {m: spec.units for m, spec in METRIC_SPECS.items()} == expected
 
@@ -80,11 +82,8 @@ def test_benchmark_coverage() -> None:
     assert METRIC_SPECS[Metric.INSTRUCTION_FOLLOWING].benchmarks == {Benchmark.S2S, Benchmark.LLM}
     assert METRIC_SPECS[Metric.EXPECTED_BEHAVIOR_ADHERENCE].benchmarks == {Benchmark.S2S}
     assert METRIC_SPECS[Metric.WORKFLOW_ADHERENCE].benchmarks == {Benchmark.S2S}
-    assert METRIC_SPECS[Metric.CHARACTER_ERROR_RATE].benchmarks == {
-        Benchmark.STT,
-        Benchmark.TTS,
-        Benchmark.S2S,
-    }
+    assert METRIC_SPECS[Metric.CHARACTER_ERROR_RATE].benchmarks == {Benchmark.S2S}
+    assert METRIC_SPECS[Metric.STT_TTS_CER].benchmarks == {Benchmark.STT, Benchmark.TTS}
     assert METRIC_SPECS[Metric.TOOL_CALL_COUNT].benchmarks == {Benchmark.S2S}
     for metric in (
         Metric.INTERRUPTION_CUE_LANDED,
@@ -136,16 +135,17 @@ def test_headline_metrics_come_from_the_specs() -> None:
         Metric.TTFS,
         Metric.RTF,
         Metric.AUDIO_TO_FINAL,
-        Metric.CHARACTER_ERROR_RATE,
+        Metric.STT_TTS_CER,
     }
     assert set(headline_metrics(Benchmark.TTS)) == {
         Metric.WER,
         Metric.TTFA,
-        Metric.CHARACTER_ERROR_RATE,
+        Metric.STT_TTS_CER,
     }
     assert {m for m, spec in METRIC_SPECS.items() if spec.scored_from_text} == {
         Metric.WER,
         Metric.CHARACTER_ERROR_RATE,
+        Metric.STT_TTS_CER,
     }
 
 

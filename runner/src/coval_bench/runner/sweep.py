@@ -147,7 +147,7 @@ def _cer_counts(reference: str, transcript: str) -> tuple[int, int]:
     return cer.errors, cer.reference_chars
 
 
-_SCORERS = {Metric.WER: _wer_counts, Metric.CHARACTER_ERROR_RATE: _cer_counts}
+_SCORERS = {Metric.WER: _wer_counts, Metric.STT_TTS_CER: _cer_counts}
 
 
 def _score(metric: Metric, reference: str, transcript: str) -> Score:

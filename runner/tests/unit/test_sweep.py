@@ -318,11 +318,11 @@ async def test_a_clean_transcript_is_scored_and_a_failed_call_is_not(
            ORDER BY w.dataset_id, r.sample_id, s.metric""",
     )
     assert scores == [
-        ("ds-1", "s1", "CharacterErrorRate", "5", 0, 11),
+        ("ds-1", "s1", "STT_TTS_CER", "5", 0, 11),
         ("ds-1", "s1", "WER", "5", 0, 2),
-        ("ds-1", "s2", "CharacterErrorRate", "5", 6, 11),
+        ("ds-1", "s2", "STT_TTS_CER", "5", 6, 11),
         ("ds-1", "s2", "WER", "5", 1, 2),
-        ("ds-2", "s2", "CharacterErrorRate", "5", 0, 11),
+        ("ds-2", "s2", "STT_TTS_CER", "5", 0, 11),
         ("ds-2", "s2", "WER", "5", 0, 2),
     ]
 
@@ -355,16 +355,16 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
     assert calls == [1, 2]
     assert after_named == [
         ("s1", "WER", "5", 0, 2),
-        ("s1", "CharacterErrorRate", "5", 0, 11),
+        ("s1", "STT_TTS_CER", "5", 0, 11),
         ("s2", "WER", "5", 1, 2),
-        ("s2", "CharacterErrorRate", "5", 6, 11),
+        ("s2", "STT_TTS_CER", "5", 6, 11),
     ]
     assert _query(pg_conn, scores) == [
         *after_named,
         ("s1", "WER", "6", 0, 2),
         ("s2", "WER", "6", 1, 2),
-        ("s1", "CharacterErrorRate", "6", 0, 11),
-        ("s2", "CharacterErrorRate", "6", 6, 11),
+        ("s1", "STT_TTS_CER", "6", 0, 11),
+        ("s2", "STT_TTS_CER", "6", 6, 11),
     ]
 
 
@@ -381,9 +381,7 @@ async def test_a_scheduled_run_scores_a_metric_the_stored_transcripts_never_had(
             lambda n: ("hello world", "hello")[n - 1],
         )
         await _run()
-        pg_conn.execute(
-            "DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'CharacterErrorRate'"
-        )
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
         pg_conn.commit()
         await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
     finally:
@@ -397,9 +395,9 @@ async def test_a_scheduled_run_scores_a_metric_the_stored_transcripts_never_had(
            JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
            ORDER BY r.sample_id, s.metric""",
     ) == [
-        ("s1", "CharacterErrorRate", 0, 11),
+        ("s1", "STT_TTS_CER", 0, 11),
         ("s1", "WER", 0, 2),
-        ("s2", "CharacterErrorRate", 6, 11),
+        ("s2", "STT_TTS_CER", 6, 11),
         ("s2", "WER", 1, 2),
     ]
 
@@ -413,7 +411,7 @@ async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
     pool = await _pool_with_model(pg_conn)
     try:
         _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"}, lambda n: "hello world")
-        monkeypatch.setitem(sweep._SCORERS, Metric.CHARACTER_ERROR_RATE, counts)
+        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, counts)
         summary = await _run()
     finally:
         await pool.close()
@@ -446,11 +444,9 @@ async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
             lambda n: ("hello world", "hello")[n - 1],
         )
         await _run()
-        pg_conn.execute(
-            "DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'CharacterErrorRate'"
-        )
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
         pg_conn.commit()
-        monkeypatch.setitem(sweep._SCORERS, Metric.CHARACTER_ERROR_RATE, counts)
+        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, counts)
         await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
     finally:
         await pool.close()
@@ -460,7 +456,7 @@ async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
         """SELECT r.sample_id, s.errors, s.reference_units
            FROM benchmarks_v2.sweep_scores s
            JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
-           WHERE s.metric = 'CharacterErrorRate'""",
+           WHERE s.metric = 'STT_TTS_CER'""",
     ) == [("s1", 0, 11)]
 
 
@@ -779,9 +775,9 @@ async def test_a_tts_sweep_runs_each_prompt_in_each_voice_and_scores_the_whisper
            FROM benchmarks_v2.sweep_results r
            JOIN benchmarks_v2.sweep_scores s ON s.sweep_result_id = r.id ORDER BY 1, 3""",
     ) == [
-        ("f1", "good morning", "CharacterErrorRate", 0, 12, "gs://artifacts/sweeps/1/t1/f1.wav"),
+        ("f1", "good morning", "STT_TTS_CER", 0, 12, "gs://artifacts/sweeps/1/t1/f1.wav"),
         ("f1", "good morning", "WER", 0, 2, "gs://artifacts/sweeps/1/t1/f1.wav"),
-        ("m1", "good morning", "CharacterErrorRate", 0, 12, "gs://artifacts/sweeps/1/t1/m1.wav"),
+        ("m1", "good morning", "STT_TTS_CER", 0, 12, "gs://artifacts/sweeps/1/t1/m1.wav"),
         ("m1", "good morning", "WER", 0, 2, "gs://artifacts/sweeps/1/t1/m1.wav"),
     ]
 
