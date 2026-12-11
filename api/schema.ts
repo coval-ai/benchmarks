@@ -861,6 +861,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v3/s2s/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Results
+         * @description The newest fetched scores, one row per simulation and metric. ``limit`` counts rows.
+         */
+        get: operations["list_results_v3_s2s_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v3/{modality}/sweeps": {
         parameters: {
             query?: never;
@@ -1346,11 +1366,14 @@ export interface components {
          * AdminRunCreate
          * @description One run to start. A list left out means everything the test set lists.
          *
+         *     The model is named by ``model_id`` or by ``model`` as ``provider/name``, never both.
          *     ``sample`` is how many test cases to run; left out runs them all.
          */
         AdminRunCreate: {
             /** Model Id */
-            model_id: number;
+            model_id?: number | null;
+            /** Model */
+            model?: string | null;
             /** Test Set */
             test_set: string;
             /** Personas */
@@ -2311,6 +2334,49 @@ export interface components {
             runs: components["schemas"]["RunOut"][];
             /** Next Before */
             next_before?: number | null;
+        };
+        /**
+         * S2SResultOut
+         * @description One metric Coval scored for a simulation.
+         */
+        S2SResultOut: {
+            /** Simulation Id */
+            simulation_id: string;
+            /**
+             * Metric
+             * @description Our name for the metric, with the value on our scale.
+             */
+            metric: string;
+            /** Value */
+            value: number;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Test Set */
+            test_set: string;
+            /** Test Case */
+            test_case: string;
+            /** Persona */
+            persona: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Fetched At
+             * Format: date-time
+             */
+            fetched_at: string;
+        };
+        /**
+         * S2SResultsResponse
+         * @description Response schema for GET /v3/s2s/results.
+         */
+        S2SResultsResponse: {
+            /** Results */
+            results: components["schemas"]["S2SResultOut"][];
         };
         /**
          * S2SSampleAudioOut
@@ -4593,6 +4659,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_results_v3_s2s_results_get: {
+        parameters: {
+            query?: {
+                model?: string | null;
+                test_set?: string | null;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S2SResultsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
