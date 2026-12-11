@@ -45,16 +45,15 @@ from coval_bench.db.sweep_store import (
     Timings,
     complete_sweep,
     open_sweeps,
-    outdated_results,
     queued_count,
     queued_items,
     record_failure,
     store_result,
-    store_score,
     store_scores,
     unfinished_sweeps,
+    unscored_results,
 )
-from coval_bench.metrics import compute_ttfs, compute_wer
+from coval_bench.metrics import compute_cer, compute_ttfs, compute_wer
 from coval_bench.metrics.wer import NORM_VERSION
 from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.registries import Benchmark, Metric
@@ -138,13 +137,26 @@ def _items(kind: Kind, entry: RegisteredModel, manifest: Manifest) -> list[_Item
     ]
 
 
-def _wer_score(reference: str, transcript: str) -> Score:
+def _wer_counts(reference: str, transcript: str) -> tuple[int, int]:
     wer = compute_wer(reference, transcript)
+    return wer.substitutions + wer.deletions + wer.insertions, wer.reference_words
+
+
+def _cer_counts(reference: str, transcript: str) -> tuple[int, int]:
+    cer = compute_cer(reference, transcript)
+    return cer.errors, cer.reference_chars
+
+
+_SCORERS = {Metric.WER: _wer_counts, Metric.CHARACTER_ERROR_RATE: _cer_counts}
+
+
+def _score(metric: Metric, reference: str, transcript: str) -> Score:
+    errors, reference_units = _SCORERS[metric](reference, transcript)
     return Score(
-        metric=Metric.WER,
+        metric=metric,
         metric_version=NORM_VERSION,
-        errors=wer.substitutions + wer.deletions + wer.insertions,
-        reference_units=wer.reference_words,
+        errors=errors,
+        reference_units=reference_units,
     )
 
 
@@ -156,32 +168,35 @@ def _references(kind: Kind, manifest: Manifest) -> dict[str, str]:
 
 
 async def _rescore(kind: Kind, pool: Pool, manifests: Mapping[str, Manifest]) -> None:
-    """Score again the stored transcripts whose WER is from another ``NORM_VERSION``.
+    """Score the stored transcripts that have no score from this ``NORM_VERSION``.
 
-    The new scores are stored together, next to the old ones.
+    The new scores of a metric are stored together, next to any old ones.
     """
-    rows = await outdated_results(
-        pool,
-        metric=Metric.WER,
-        metric_version=NORM_VERSION,
-        datasets={dataset_id: manifest.version for dataset_id, manifest in manifests.items()},
-    )
-    if not rows:
-        return
     references = {
         dataset_id: _references(kind, manifest) for dataset_id, manifest in manifests.items()
     }
-    await store_scores(
-        pool,
-        [
-            (
-                row["result_id"],
-                _wer_score(references[row["dataset_id"]][row["sample_id"]], row["transcript"]),
-            )
-            for row in rows
-        ],
-    )
-    logger.info("sweep_results_rescored", kind=kind, results=len(rows))
+    for metric in _SCORERS:
+        rows = await unscored_results(
+            pool,
+            metric=metric,
+            metric_version=NORM_VERSION,
+            datasets={dataset_id: manifest.version for dataset_id, manifest in manifests.items()},
+        )
+        if not rows:
+            continue
+        await store_scores(
+            pool,
+            [
+                (
+                    row["result_id"],
+                    _score(
+                        metric, references[row["dataset_id"]][row["sample_id"]], row["transcript"]
+                    ),
+                )
+                for row in rows
+            ],
+        )
+        logger.info("sweep_results_rescored", kind=kind, metric=metric, results=len(rows))
 
 
 async def _run_stt(
@@ -414,11 +429,11 @@ async def _work_sweep(
         )
         if result_id is not None and output.transcript is not None:
             try:
-                score = _wer_score(item.reference, output.transcript)
+                scores = [_score(metric, item.reference, output.transcript) for metric in _SCORERS]
             except Exception:
                 log.exception("sweep_item_not_scored")
             else:
-                await store_score(pool, result_id, score)
+                await store_scores(pool, [(result_id, score) for score in scores])
                 summary.scored += 1
     if await complete_sweep(pool, sweep.id):
         summary.completed += 1
@@ -469,8 +484,8 @@ async def run_sweeps(
     """Open any missing sweeps for the shared *kind* models with quality on, then work on them.
 
     *only* names the models to sweep instead. A named model is swept even if it is on a
-    dedicated endpoint or has quality off. A run that names none first scores again any
-    stored transcript whose WER is from another ``NORM_VERSION``.
+    dedicated endpoint or has quality off. A run that names none first scores any
+    stored transcript that has no score from this ``NORM_VERSION``.
     """
     benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
     datasets = SWEEP_STT_DATASETS if kind == "stt" else SWEEP_TTS_DATASETS
