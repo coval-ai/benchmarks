@@ -88,12 +88,10 @@ _UNSCORED = """
     SELECT r.id AS result_id, s.dataset_id, r.sample_id, r.transcript
     FROM benchmarks_v2.sweep_results r
     JOIN benchmarks_v2.sweeps s ON s.id = r.sweep_id
+    JOIN benchmarks_v2.models m ON m.id = s.model_id AND m.version = s.model_version
     JOIN unnest(%(dataset_ids)s::text[], %(dataset_versions)s::text[])
       AS d(dataset_id, dataset_version) USING (dataset_id, dataset_version)
     WHERE r.transcript IS NOT NULL
-      AND EXISTS (
-        SELECT 1 FROM benchmarks_v2.sweep_scores sc WHERE sc.sweep_result_id = r.id
-      )
       AND NOT EXISTS (
         SELECT 1 FROM benchmarks_v2.sweep_scores sc
         WHERE sc.sweep_result_id = r.id AND sc.metric = %(metric)s
@@ -211,10 +209,10 @@ async def record_failure(
 async def unscored_results(
     pool: Pool, *, metric: str, metric_version: str, datasets: Mapping[str, str]
 ) -> list[dict[str, Any]]:
-    """The scored results with no *metric* score from this version.
+    """The transcribed results with no *metric* score from this version.
 
-    *datasets* maps a dataset id to the version to look at; sweeps of any other version
-    are left out.
+    *datasets* maps a dataset id to the version to look at; sweeps of any other dataset
+    version, or of a model version that isn't the model's current one, are left out.
     """
     params = {
         "metric": metric,

@@ -36,6 +36,7 @@ from coval_bench.config import require_capture_bucket
 from coval_bench.datasets.loader import dataset_manifest, stt_item_fetcher
 from coval_bench.datasets.suite import SWEEP_STT_DATASETS, SWEEP_TTS_DATASETS
 from coval_bench.db.conn import lifespan_pool
+from coval_bench.db.metric_store import MetricStore
 from coval_bench.db.model_lock import model_claim, model_lock, model_lock_key
 from coval_bench.db.registry_store import RegistryStore, _registered
 from coval_bench.db.sweep_store import (
@@ -167,17 +168,19 @@ def _references(kind: Kind, manifest: Manifest) -> dict[str, str]:
     return {prompt.testcase_id: prompt.spoken_reference or prompt.transcript for prompt in prompts}
 
 
-async def _rescore(kind: Kind, pool: Pool, manifests: Mapping[str, Manifest]) -> None:
-    """Score the stored transcripts that have no score from this ``NORM_VERSION``.
+async def _rescore(
+    kind: Kind, pool: Pool, manifests: Mapping[str, Manifest], metrics: list[Metric]
+) -> None:
+    """Score each of *metrics* on the stored transcripts that lack it at this ``NORM_VERSION``.
 
-    The new scores of a metric are stored together, next to any old ones. A transcript
-    that fails to score, or whose sample has left the manifest, is logged and left for the
-    next run.
+    Only sweeps of a model's current version are scored. The new scores of a metric are
+    stored together, next to any old ones. A transcript that fails to score, or whose
+    sample has left the manifest, is logged and left for the next run.
     """
     references = {
         dataset_id: _references(kind, manifest) for dataset_id, manifest in manifests.items()
     }
-    for metric in _SCORERS:
+    for metric in metrics:
         rows = await unscored_results(
             pool,
             metric=metric,
@@ -356,6 +359,7 @@ async def _work_sweep(
     deadline: float,
     summary: SweepSummary,
     progress: _Progress,
+    metrics: list[Metric],
 ) -> bool:
     """Run a sweep's queued items until they're done or time is up. False when time ran out.
 
@@ -436,7 +440,7 @@ async def _work_sweep(
         )
         if result_id is not None and output.transcript is not None:
             scores = []
-            for metric in _SCORERS:
+            for metric in metrics:
                 try:
                     score = _score(metric, item.reference, output.transcript)
                 except Exception:
@@ -495,8 +499,9 @@ async def run_sweeps(
     """Open any missing sweeps for the shared *kind* models with quality on, then work on them.
 
     *only* names the models to sweep instead. A named model is swept even if it is on a
-    dedicated endpoint or has quality off. A run that names none first scores any
-    stored transcript that has no score from this ``NORM_VERSION``.
+    dedicated endpoint or has quality off. Only the collected metrics are scored. A run
+    that names no model first scores any stored transcript that lacks one of them at this
+    ``NORM_VERSION``.
     """
     benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
     datasets = SWEEP_STT_DATASETS if kind == "stt" else SWEEP_TTS_DATASETS
@@ -516,8 +521,10 @@ async def run_sweeps(
         entries = {ids[(m.provider, m.model)]: m for m in models}
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}
         summary.models = len(models)
+        collected = {m.code for m in await MetricStore(pool).metrics() if m.collected}
+        metrics = [metric for metric in _SCORERS if metric in collected]
         if only is None:
-            await _rescore(kind, pool, manifests)
+            await _rescore(kind, pool, manifests, metrics)
         summary.opened = await open_sweeps(
             pool,
             [
@@ -571,6 +578,7 @@ async def run_sweeps(
                             deadline=deadline,
                             summary=summary,
                             progress=progress,
+                            metrics=metrics,
                         )
                         if not in_time:
                             break
