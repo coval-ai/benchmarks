@@ -17,7 +17,6 @@ env/
 
 # Test / coverage caches
 .pytest_cache/
-.mypy_cache/
 .ruff_cache/
 .tox/
 .coverage
