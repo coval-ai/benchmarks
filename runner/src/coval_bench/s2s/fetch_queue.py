@@ -6,9 +6,9 @@
 A score is stored under our metric's code and on our scale, using the same names and
 conversions as the run fetch; a metric we have no code for is left out. A simulation
 leaves the queue once each metric we store has a score, was skipped by Coval or got an
-UNKNOWN verdict, when Coval failed or cancelled the call, or a day after it started. One
-whose test set isn't in the scenario map waits out the day. Each one leaving is logged
-and counted with how it ended (``Outcome``).
+UNKNOWN verdict, or a day after it started. One whose call Corral says failed leaves
+without scores. One whose test set isn't in the scenario map waits out the day. Each one
+leaving is logged and counted with how it ended (``Outcome``).
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from pydantic import BaseModel, TypeAdapter, field_validator
 from coval_bench import telemetry
 from coval_bench.config import get_settings
 from coval_bench.db.conn import lifespan_pool
-from coval_bench.db.s2s_store import queued, save
+from coval_bench.db.s2s_store import Queued, queued, save
 from coval_bench.logging import configure_logging
 from coval_bench.s2s.coval_runs import coval_client
 from coval_bench.s2s.rows import VALUE_MAPPERS, InvalidInstructionVerdict
@@ -38,14 +38,13 @@ from coval_bench.s2s.scenario_map import metric_codes, read_scenario_map
 logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
 
 GIVE_UP_AFTER = timedelta(days=1)
-CALL_FAILED = frozenset({"FAILED", "CANCELLED"})
 
 
 class Outcome(StrEnum):
     """How a simulation left the queue."""
 
     SCORES_STORED = "scores_stored"
-    CALL_FAILED_AT_COVAL = "call_failed_at_coval"
+    CALL_FAILED_IN_CORRAL = "call_failed_in_corral"
     SCORES_NEVER_ARRIVED = "scores_never_arrived"
     TEST_SET_NOT_IN_SCENARIO_MAP = "test_set_not_in_scenario_map"
     TEST_SET_STORES_NO_METRICS = "test_set_stores_no_metrics"
@@ -85,16 +84,26 @@ class _Metrics(BaseModel):
     metrics: list[_Metric] = []
 
 
-async def _call_failed(client: httpx.AsyncClient, simulation_id: str) -> bool:
-    """Whether Coval ended the call as failed or cancelled; False when it can't say."""
-    try:
-        resp = await client.get(f"/simulations/{simulation_id}")
-        resp.raise_for_status()
-        status = resp.json().get("simulation", {}).get("status")
-    except (httpx.HTTPError, ValueError, AttributeError) as exc:
-        logger.warning("s2s_fetch_failed", simulation_id=simulation_id, error=str(exc))
-        return False
-    return status in CALL_FAILED
+def _left(simulation: Queued, outcome: Outcome) -> None:
+    """Count a simulation leaving the queue, and log one that left without scores."""
+    telemetry.record_s2s_fetch(
+        provider=simulation.provider,
+        model=simulation.model,
+        test_set=simulation.test_set,
+        outcome=outcome,
+    )
+    if outcome is Outcome.SCORES_STORED:
+        return
+    logger.warning(
+        "s2s_fetch_gave_up",
+        simulation_id=simulation.simulation_id,
+        provider=simulation.provider,
+        model=simulation.model,
+        test_set=simulation.test_set,
+        test_case=simulation.test_case,
+        outcome=outcome,
+        **({"failure": simulation.last_error} if simulation.last_error else {}),
+    )
 
 
 async def fetch_queued(
@@ -107,6 +116,11 @@ async def fetch_queued(
     simulations = await queued(pool)
     outcomes: Counter[Outcome] = Counter()
     for simulation in simulations:
+        if simulation.last_error:
+            await save(pool, simulation, {}, done=True)
+            outcomes[Outcome.CALL_FAILED_IN_CORRAL] += 1
+            _left(simulation, Outcome.CALL_FAILED_IN_CORRAL)
+            continue
         expired = now - simulation.started_at > GIVE_UP_AFTER
         unreachable = False
         try:
@@ -156,16 +170,11 @@ async def fetch_queued(
                 continue
             values[code.value] = score
         scored = not unsettled and simulation.test_set in names
-        failed = (
-            not metrics and not unreachable and await _call_failed(client, simulation.simulation_id)
-        )
         outcome: Outcome | None = None
         if scored and values:
             outcome = Outcome.SCORES_STORED
         elif scored:
             outcome = Outcome.COVAL_GAVE_NO_SCORE if ours else Outcome.TEST_SET_STORES_NO_METRICS
-        elif failed:
-            outcome = Outcome.CALL_FAILED_AT_COVAL
         elif expired and unreachable:
             outcome = Outcome.COVAL_API_UNREACHABLE
         elif expired and simulation.test_set not in names:
@@ -176,22 +185,7 @@ async def fetch_queued(
         if outcome is None:
             continue
         outcomes[outcome] += 1
-        telemetry.record_s2s_fetch(
-            provider=simulation.provider,
-            model=simulation.model,
-            test_set=simulation.test_set,
-            outcome=outcome,
-        )
-        if outcome is not Outcome.SCORES_STORED:
-            logger.warning(
-                "s2s_fetch_gave_up",
-                simulation_id=simulation.simulation_id,
-                provider=simulation.provider,
-                model=simulation.model,
-                test_set=simulation.test_set,
-                test_case=simulation.test_case,
-                outcome=outcome,
-            )
+        _left(simulation, outcome)
     logger.info(
         "s2s_fetch_pass",
         queued=len(simulations),
