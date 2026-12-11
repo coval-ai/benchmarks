@@ -22,7 +22,7 @@ from coval_bench.config import Settings
 from coval_bench.db.model_lock import model_claim
 from coval_bench.db.registry_store import NewModel, RegistryStore
 from coval_bench.providers.base import TranscriptionResult, TTSResult
-from coval_bench.registries import Benchmark, Gender, Source, Voice
+from coval_bench.registries import Benchmark, Gender, Metric, Source, Voice
 from coval_bench.runner import sweep
 from tests.unit.conftest import apply_migrations, open_pool
 
@@ -402,6 +402,42 @@ async def test_a_scheduled_run_scores_a_metric_the_stored_transcripts_never_had(
         ("s2", "CharacterErrorRate", 6, 11),
         ("s2", "WER", 1, 2),
     ]
+
+
+async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def counts(reference: str, transcript: str) -> tuple[int, int]:
+        if transcript == "hello":
+            raise ValueError("unscoreable")
+        return 0, 11
+
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(
+            monkeypatch,
+            tmp_path,
+            pool,
+            {"ds-1": "1.0.0"},
+            lambda n: ("hello world", "hello")[n - 1],
+        )
+        await _run()
+        pg_conn.execute(
+            "DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'CharacterErrorRate'"
+        )
+        pg_conn.commit()
+        monkeypatch.setitem(sweep._SCORERS, Metric.CHARACTER_ERROR_RATE, counts)
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert _query(
+        pg_conn,
+        """SELECT r.sample_id, s.errors, s.reference_units
+           FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           WHERE s.metric = 'CharacterErrorRate'""",
+    ) == [("s1", 0, 11)]
 
 
 async def test_a_run_out_of_time_leaves_the_rest_for_the_next_run(

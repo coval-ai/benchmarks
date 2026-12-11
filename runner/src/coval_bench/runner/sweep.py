@@ -170,7 +170,8 @@ def _references(kind: Kind, manifest: Manifest) -> dict[str, str]:
 async def _rescore(kind: Kind, pool: Pool, manifests: Mapping[str, Manifest]) -> None:
     """Score the stored transcripts that have no score from this ``NORM_VERSION``.
 
-    The new scores of a metric are stored together, next to any old ones.
+    The new scores of a metric are stored together, next to any old ones. A transcript
+    that fails to score is logged and left for the next run.
     """
     references = {
         dataset_id: _references(kind, manifest) for dataset_id, manifest in manifests.items()
@@ -182,21 +183,19 @@ async def _rescore(kind: Kind, pool: Pool, manifests: Mapping[str, Manifest]) ->
             metric_version=NORM_VERSION,
             datasets={dataset_id: manifest.version for dataset_id, manifest in manifests.items()},
         )
-        if not rows:
-            continue
-        await store_scores(
-            pool,
-            [
-                (
-                    row["result_id"],
-                    _score(
-                        metric, references[row["dataset_id"]][row["sample_id"]], row["transcript"]
-                    ),
+        scores = []
+        for row in rows:
+            try:
+                reference = references[row["dataset_id"]][row["sample_id"]]
+                scores.append((row["result_id"], _score(metric, reference, row["transcript"])))
+            except Exception:
+                logger.exception(
+                    "sweep_result_not_rescored", metric=metric, result_id=row["result_id"]
                 )
-                for row in rows
-            ],
-        )
-        logger.info("sweep_results_rescored", kind=kind, metric=metric, results=len(rows))
+        if not scores:
+            continue
+        await store_scores(pool, scores)
+        logger.info("sweep_results_rescored", kind=kind, metric=metric, results=len(scores))
 
 
 async def _run_stt(
