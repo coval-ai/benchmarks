@@ -54,7 +54,7 @@ def _model_id(conn: Any, provider: str, model: str) -> int:
 def _sweep(
     conn: Any,
     model_id: int,
-    scores: list[tuple[str, str, int, int]],
+    scores: list[tuple[str, str, float, int]],
     *,
     dataset: str = "stt-v3",
     model_version: int = 1,
@@ -125,6 +125,15 @@ async def test_quality_is_pooled_over_the_latest_completed_sweep(
     (pooled,) = (await client.get("/v3/tts/quality")).json()["quality"]
     assert (pooled["model_id"], pooled["benchmark"]) == (tts, "tts-v2")
     assert (pooled["value"], pooled["errors"], pooled["sample_count"]) == (2.5, 1, 2)
+
+
+async def test_decimal_error_counts_are_pooled(client: AsyncClient, postgresql: Any) -> None:
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        _sweep(conn, _model_id(conn, "seed", "stt"), [("a", "", 0.1, 10), ("b", "", 0.2, 30)])
+
+    (row,) = (await client.get("/v3/stt/quality")).json()["quality"]
+
+    assert (row["value"], row["errors"], row["reference_units"]) == (0.75, 0.3, 40)
 
 
 async def test_conditions_pool_into_one_row_unless_broken_down(

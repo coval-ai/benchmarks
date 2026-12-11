@@ -488,6 +488,11 @@ def _load_schema(**connect_kwargs: Any) -> None:
         )
         with patch.object(collected_switch, "op", SimpleNamespace(execute=conn.execute)):
             collected_switch.upgrade()
+        decimal_scores = import_module(
+            "coval_bench.db.migrations.versions.20261211_0081_decimal_sweep_scores"
+        )
+        with patch.object(decimal_scores, "op", SimpleNamespace(execute=conn.execute)):
+            decimal_scores.upgrade()
 
 
 TAG_VOCABULARY: tuple[tuple[str, str], ...] = (
