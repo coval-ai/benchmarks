@@ -25,7 +25,7 @@ UPDATE benchmarks_v2.benchmark_observations SET model = '{new}'
 
 
 def _rename(old: str, new: str) -> None:
-    op.execute(_RENAME_ROWS.format(old=old, new=new))  # noqa: S608 — both values are literals above
+    op.execute(_RENAME_ROWS.format(old=old, new=new))
 
 
 def upgrade() -> None:

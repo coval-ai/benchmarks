@@ -1,6 +1,6 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: E501, S608
+# ruff: noqa: E501
 """Make the pooled ratio the only WER computation in the window views.
 
 Every WER row in the widest window has carried alignment counts since

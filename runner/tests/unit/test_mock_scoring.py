@@ -155,7 +155,7 @@ async def test_a_failed_score_gives_its_claim_back(
 
 
 async def test_a_dropped_score_gives_its_claim_back(monkeypatch: pytest.MonkeyPatch) -> None:
-    def full(coroutine: Any, **_: Any) -> bool:  # noqa: ANN401
+    def full(coroutine: Any, **_: Any) -> bool:
         coroutine.close()
         return False
 

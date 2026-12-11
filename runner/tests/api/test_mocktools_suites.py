@@ -49,7 +49,7 @@ def roulette(mock_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
 def scored(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     seen: list[dict[str, Any]] = []
 
-    def fake_scoring(**kwargs: Any) -> bool:  # noqa: ANN401
+    def fake_scoring(**kwargs: Any) -> bool:
         seen.append(
             {
                 "simulation_id": kwargs["simulation_id"],

@@ -1,6 +1,5 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: E501  # Embedded SQL is formatted as executable migration text.
 
 """Publish the models that stopped being collected but stayed on the site.
 

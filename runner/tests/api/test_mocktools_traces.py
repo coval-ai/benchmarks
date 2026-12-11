@@ -21,7 +21,7 @@ from tests.api.test_mocktools import mock_app as _mock_app
 # shared appliance fixture is rebound here under its own name.
 mock_app = _mock_app
 
-COVAL_KEY = "test-coval-key"  # noqa: S105 — a fixture value, not a credential
+COVAL_KEY = "test-coval-key"
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def queued(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """Capture what the router queues for Coval instead of posting anything."""
     seen: list[dict[str, Any]] = []
 
-    def fake_schedule(**kwargs: Any) -> bool:  # noqa: ANN401
+    def fake_schedule(**kwargs: Any) -> bool:
         seen.append(
             {
                 "simulation_id": kwargs["simulation_id"],

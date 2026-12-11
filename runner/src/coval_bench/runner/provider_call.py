@@ -30,7 +30,7 @@ def _truncate(msg: str) -> str:
     return msg[:_MAX_ERROR_LEN]
 
 
-def _stt_silent_failure(result: Any) -> str | None:  # noqa: ANN401 — TranscriptionResult
+def _stt_silent_failure(result: Any) -> str | None:
     """Diagnostic when a provider returned nothing at all and reported no reason.
 
     The STT mirror of the TTS guard in ``providers/tts/_common.py``: every streaming

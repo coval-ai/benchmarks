@@ -1,6 +1,6 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: E501, S608
+# ruff: noqa: E501
 """Add dashboard metric identities while retaining code-based compatibility."""
 
 from __future__ import annotations

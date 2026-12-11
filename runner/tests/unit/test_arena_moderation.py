@@ -49,7 +49,7 @@ def _install_stub(monkeypatch: pytest.MonkeyPatch, create: Any) -> None:
     """Point the module at a stand-in client whose ``moderations.create`` is *create*."""
 
     class _Stub:
-        class moderations:  # noqa: N801
+        class moderations:
             pass
 
     _Stub.moderations.create = staticmethod(create)  # ty: ignore[missing-attribute]

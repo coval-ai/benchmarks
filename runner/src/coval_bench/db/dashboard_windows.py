@@ -113,7 +113,7 @@ async def refresh_window_views(
                 raise RuntimeError(f"dashboard summary view is missing: {view}")
             concurrent = bool(populated_row["relispopulated"])
             mode = "CONCURRENTLY " if concurrent else ""
-            await conn.execute(f"REFRESH MATERIALIZED VIEW {mode}{view}")  # noqa: S608
+            await conn.execute(f"REFRESH MATERIALIZED VIEW {mode}{view}")
             logger.info(
                 "dashboard_window_refresh_completed",
                 window=window,

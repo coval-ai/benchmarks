@@ -18,7 +18,7 @@ from coval_bench.registries import Visibility
 BenchmarkPool = AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]]
 
 
-class RegistryConflict(Exception):  # noqa: N818 — reads as a state, like HTTP 409
+class RegistryConflict(Exception):
     """The write would break a registry rule; the message says which."""
 
 

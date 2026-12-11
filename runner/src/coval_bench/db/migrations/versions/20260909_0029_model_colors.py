@@ -1,6 +1,5 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
-# ruff: noqa: E501  # Seed rows are one line each so the palette reads as a table.
 
 """Per-model series colors: models.color, seeded with what the site draws today.
 

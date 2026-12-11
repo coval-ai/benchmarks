@@ -52,7 +52,7 @@ def download_slurp(cache_root: Path) -> Path:
         return cache_root
     tar_path = cache_root / "slurp_real.tar.gz"
     if not tar_path.exists():
-        req = urllib.request.Request(  # noqa: S310 (audited: hardcoded https Zenodo URL)
+        req = urllib.request.Request(
             _AUDIO_URL, headers={"User-Agent": "coval-bench/build-dataset"}
         )
         # Download to a .part file and rename on success so an interrupted run never
@@ -76,7 +76,7 @@ def download_slurp(cache_root: Path) -> Path:
         shutil.rmtree(staging)
     staging.mkdir(parents=True)
     with tarfile.open(tar_path, "r:gz") as tf:
-        tf.extractall(staging, filter="data")  # noqa: S202 (filter blocks path traversal)
+        tf.extractall(staging, filter="data")
     extracted = staging / "slurp_real"
     (extracted if extracted.exists() else staging).replace(audio_dir)
     if staging.exists():

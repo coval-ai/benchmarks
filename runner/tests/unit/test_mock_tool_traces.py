@@ -218,10 +218,10 @@ def test_a_shutdown_that_raises_does_not_escape_either() -> None:
 def test_the_coval_exporter_is_addressed_to_one_simulation_beside_the_api() -> None:
     exporter = coval_exporter("k-test", "sim_abc123", "https://staging.coval.invalid/v1/")
 
-    assert exporter._endpoint == "https://staging.coval.invalid/v1/traces"  # noqa: SLF001
-    assert exporter._client._headers["x-api-key"] == "k-test"  # noqa: SLF001
-    assert exporter._client._headers[COVAL_SIMULATION_HEADER.lower()] == "sim_abc123"  # noqa: SLF001
-    assert exporter._client._timeout == 30  # noqa: SLF001
+    assert exporter._endpoint == "https://staging.coval.invalid/v1/traces"
+    assert exporter._client._headers["x-api-key"] == "k-test"
+    assert exporter._client._headers[COVAL_SIMULATION_HEADER.lower()] == "sim_abc123"
+    assert exporter._client._timeout == 30
 
 
 # --- scheduling -------------------------------------------------------------------
@@ -238,7 +238,7 @@ async def test_without_a_key_nothing_is_queued_and_the_process_warns_once(
     assert schedule_export(api_key=None, **common) is False
     assert schedule_export(api_key=None, **common) is False
     assert warnings == ["mock_tool_traces_disabled"]
-    assert not traces._tasks  # noqa: SLF001
+    assert not traces._tasks
 
 
 async def test_with_a_key_the_batch_is_posted_off_the_request_path(
@@ -246,15 +246,15 @@ async def test_with_a_key_the_batch_is_posted_off_the_request_path(
 ) -> None:
     posted: list[tuple[str, str, int]] = []
 
-    def fake_export(exporter: Any, spans: Sequence[ReadableSpan]) -> SpanExportResult:  # noqa: ANN401
-        headers = exporter._client._headers  # noqa: SLF001
-        posted.append((headers[COVAL_SIMULATION_HEADER.lower()], exporter._endpoint, len(spans)))  # noqa: SLF001
+    def fake_export(exporter: Any, spans: Sequence[ReadableSpan]) -> SpanExportResult:
+        headers = exporter._client._headers
+        posted.append((headers[COVAL_SIMULATION_HEADER.lower()], exporter._endpoint, len(spans)))
         return SpanExportResult.SUCCESS
 
     monkeypatch.setattr(traces, "export_spans", fake_export)
 
     queued = schedule_export(api_key=SecretStr("k-test"), **_common())
-    await asyncio.gather(*traces._tasks)  # noqa: SLF001
+    await asyncio.gather(*traces._tasks)
 
     assert queued is True
     assert posted == [("sim_abc123", "https://coval.invalid/v1/traces", 2)]
@@ -265,7 +265,7 @@ async def test_the_pending_queue_is_bounded_and_overflow_is_dropped_with_a_warni
 ) -> None:
     gate = asyncio.Event()
 
-    async def held_export(*_args: Any, **_kwargs: Any) -> None:  # noqa: ANN401
+    async def held_export(*_args: Any, **_kwargs: Any) -> None:
         await gate.wait()
 
     monkeypatch.setattr(traces, "_export", held_export)
@@ -279,7 +279,7 @@ async def test_the_pending_queue_is_bounded_and_overflow_is_dropped_with_a_warni
     assert schedule_export(api_key=key, **_common()) is True
     assert schedule_export(api_key=key, **_common()) is True
     assert schedule_export(api_key=key, **_common()) is False
-    assert len(traces._tasks) == 2  # noqa: SLF001
+    assert len(traces._tasks) == 2
     assert warnings == [
         (
             "mock_tool_spans_dropped",
@@ -288,13 +288,13 @@ async def test_the_pending_queue_is_bounded_and_overflow_is_dropped_with_a_warni
     ]
 
     gate.set()
-    await asyncio.gather(*traces._tasks)  # noqa: SLF001
+    await asyncio.gather(*traces._tasks)
 
 
 async def test_drain_waits_for_queued_exports(monkeypatch: pytest.MonkeyPatch) -> None:
     finished = asyncio.Event()
 
-    async def quick_export(*_args: Any, **_kwargs: Any) -> None:  # noqa: ANN401
+    async def quick_export(*_args: Any, **_kwargs: Any) -> None:
         await asyncio.sleep(0)
         finished.set()
 
@@ -303,13 +303,13 @@ async def test_drain_waits_for_queued_exports(monkeypatch: pytest.MonkeyPatch) -
 
     assert await traces.drain(timeout_s=1) == 0
     assert finished.is_set()
-    assert not traces._tasks  # noqa: SLF001
+    assert not traces._tasks
 
 
 async def test_drain_abandons_a_stuck_export_after_the_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def stuck_export(*_args: Any, **_kwargs: Any) -> None:  # noqa: ANN401
+    async def stuck_export(*_args: Any, **_kwargs: Any) -> None:
         await asyncio.Event().wait()
 
     monkeypatch.setattr(traces, "_export", stuck_export)
@@ -319,7 +319,7 @@ async def test_drain_abandons_a_stuck_export_after_the_timeout(
 
     assert await traces.drain(timeout_s=0.01) == 1
     assert warnings == ["mock_tool_spans_abandoned"]
-    assert not traces._tasks  # noqa: SLF001
+    assert not traces._tasks
 
 
 def _common() -> dict[str, Any]:
