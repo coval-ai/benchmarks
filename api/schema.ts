@@ -861,6 +861,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v3/s2s/simulations/{simulation_id}/failure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fail Simulation
+         * @description Record that a queued simulation's call failed. One that isn't queued is ignored.
+         */
+        post: operations["fail_simulation_v3_s2s_simulations__simulation_id__failure_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v3/s2s/results": {
         parameters: {
             query?: never;
@@ -1484,6 +1504,14 @@ export interface components {
             dataset_id: string;
             /** Condition */
             condition: string | null;
+        };
+        /**
+         * CallFailure
+         * @description What Corral says went wrong with a call.
+         */
+        CallFailure: {
+            /** Failure */
+            failure: string;
         };
         /** ChatRequest */
         ChatRequest: {
@@ -4650,6 +4678,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Simulation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fail_simulation_v3_s2s_simulations__simulation_id__failure_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                simulation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CallFailure"];
             };
         };
         responses: {
