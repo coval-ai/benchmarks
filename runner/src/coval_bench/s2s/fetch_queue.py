@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
@@ -27,6 +28,7 @@ from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, TypeAdapter, field_validator
 
 from coval_bench import telemetry
+from coval_bench.alerts import publish_coval_failure
 from coval_bench.config import get_settings
 from coval_bench.db.conn import lifespan_pool
 from coval_bench.db.s2s_store import Queued, discard, queued, save
@@ -38,6 +40,8 @@ from coval_bench.s2s.scenario_map import metric_codes, read_scenario_map
 logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
 
 GIVE_UP_AFTER = timedelta(days=1)
+NO_METRICS = "any metric"
+ALERT_TEXT_LIMIT = 300
 
 
 class Outcome(StrEnum):
@@ -84,8 +88,11 @@ class _Metrics(BaseModel):
     metrics: list[_Metric] = []
 
 
-def _left(simulation: Queued, outcome: Outcome) -> None:
-    """Count a simulation leaving the queue, and log one that left without scores."""
+def _left(simulation: Queued, outcome: Outcome, unscored: Sequence[str] = ()) -> None:
+    """Count a simulation leaving the queue, and log one that left without scores.
+
+    *unscored* is the metrics Coval listed for it and never scored.
+    """
     telemetry.record_s2s_fetch(
         provider=simulation.provider,
         model=simulation.model,
@@ -101,9 +108,32 @@ def _left(simulation: Queued, outcome: Outcome) -> None:
         model=simulation.model,
         test_set=simulation.test_set,
         test_case=simulation.test_case,
+        persona=simulation.persona,
         outcome=outcome,
+        **({"unscored": list(unscored)} if unscored else {}),
         **({"failure": simulation.last_error} if simulation.last_error else {}),
     )
+
+
+def _alert_text(metric: str, calls: Sequence[Queued]) -> str:
+    """What Coval never scored, on how many calls, for which personas and models.
+
+    Slack shows ``ALERT_TEXT_LIMIT`` characters, so models that don't fit are counted.
+    """
+    personas = sorted({call.persona for call in calls})
+    models = sorted({call.model for call in calls})
+    text = f"Coval never scored {metric}. Calls: {len(calls)}. Personas: {', '.join(personas)}."
+    shown: list[str] = []
+    for model in models:
+        hidden = len(models) - len(shown) - 1
+        more = f" and {hidden} more" if hidden else ""
+        if len(f"{text} Models: {', '.join([*shown, model])}{more}") > ALERT_TEXT_LIMIT:
+            break
+        shown.append(model)
+    hidden = len(models) - len(shown)
+    if not shown:
+        return f"{text} Models: {hidden}"
+    return f"{text} Models: {', '.join(shown)}{f' and {hidden} more' if hidden else ''}"
 
 
 async def fetch_queued(
@@ -111,10 +141,15 @@ async def fetch_queued(
     client: httpx.AsyncClient,
     now: datetime,
     names: dict[str, dict[str, str]],
+    alerts_topic: str | None = None,
 ) -> None:
-    """One pass over the queue. *names* is ``metric_names`` of the scenario map."""
+    """One pass over the queue. *names* is ``metric_names`` of the scenario map.
+
+    A metric Coval never scored gets one alert per test set on *alerts_topic*.
+    """
     simulations = await queued(pool)
     outcomes: Counter[Outcome] = Counter()
+    never_scored: defaultdict[tuple[str, str], list[Queued]] = defaultdict(list)
     for simulation in simulations:
         if simulation.last_error:
             await discard(pool, simulation.simulation_id)
@@ -141,6 +176,7 @@ async def fetch_queued(
         values: dict[str, float] = {}
         unsettled = not metrics
         ours = unreadable = False
+        unscored: list[str] = []
         for metric in metrics:
             code = codes.get(ids.get(metric.metric_id, ""))
             if code is None:
@@ -159,6 +195,7 @@ async def fetch_queued(
                 score = converted[0]
             if score is None:
                 unsettled = True
+                unscored.append(code.value)
                 if metric.value is not None:
                     unreadable = True
                     logger.warning(
@@ -185,7 +222,18 @@ async def fetch_queued(
         if outcome is None:
             continue
         outcomes[outcome] += 1
-        _left(simulation, outcome)
+        _left(simulation, outcome, unscored)
+        if outcome in (Outcome.SCORES_NEVER_ARRIVED, Outcome.SCORE_UNREADABLE):
+            for metric in unscored or [NO_METRICS]:
+                never_scored[simulation.test_set, metric].append(simulation)
+    for (test_set, metric), calls in sorted(never_scored.items()):
+        publish_coval_failure(
+            alerts_topic,
+            job="s2s-fetch-queue",
+            failure=f"{metric} scoring",
+            error=_alert_text(metric, calls),
+            scenario=test_set,
+        )
     logger.info(
         "s2s_fetch_pass",
         queued=len(simulations),
@@ -198,7 +246,7 @@ async def _main() -> None:
     settings = get_settings()
     names = metric_names(read_scenario_map(settings.s2s_scenario_map_uri.strip()))
     async with lifespan_pool(settings) as pool, coval_client(settings) as client:
-        await fetch_queued(pool, client, datetime.now(UTC), names)
+        await fetch_queued(pool, client, datetime.now(UTC), names, settings.alerts_topic)
 
 
 @click.command(name="fetch-s2s-queue")

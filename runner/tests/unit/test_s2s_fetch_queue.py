@@ -16,8 +16,8 @@ from structlog.testing import capture_logs
 
 from coval_bench import telemetry
 from coval_bench.config import Settings
-from coval_bench.db.s2s_store import Simulation, enqueue, mark_failed
-from coval_bench.s2s.fetch_queue import fetch_queued, metric_names
+from coval_bench.db.s2s_store import Queued, Simulation, enqueue, mark_failed
+from coval_bench.s2s.fetch_queue import ALERT_TEXT_LIMIT, _alert_text, fetch_queued, metric_names
 from tests.unit.conftest import apply_migrations, open_pool
 from tests.unit.test_telemetry import sums
 
@@ -397,3 +397,93 @@ async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
     (summary,) = [log for log in logs if log["event"] == "s2s_fetch_pass"]
     assert (summary["queued"], summary["still_waiting"]) == (9, 1)
     assert summary["call_failed_in_corral"] == 1
+
+
+async def test_a_metric_coval_never_scored_gets_one_alert_per_test_set(
+    fetch_pg: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    apply_migrations(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    old = NOW - timedelta(days=2)
+    calls = {
+        "sim-a": {"model": "gpt-realtime-2", "persona": "calm"},
+        "sim-b": {"model": "gpt-live", "persona": "noisy"},
+        "sim-c": {"model": "gpt-live", "persona": "calm", "test_set": "interruption-yield.v1"},
+        "sim-fresh": {"started_at": NOW - timedelta(hours=2)},
+    }
+    for simulation_id, fields in calls.items():
+        await enqueue(pool, _simulation(simulation_id, old).model_copy(update=fields))
+    judge_failed = [{"metric_id": "m-judge", "value": None, "status": "FAILED"}]
+    coval = _coval(
+        {
+            "sim-a": [{"metric_id": "m-latency", "value": 1.2}, *judge_failed],
+            "sim-b": judge_failed,
+            "sim-c": [],
+            "sim-fresh": judge_failed,
+        }
+    )
+    alerts: list[tuple[str | None, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        "coval_bench.s2s.fetch_queue.publish_coval_failure",
+        lambda topic, **alert: alerts.append((topic, alert)),
+    )
+
+    try:
+        with capture_logs() as logs:
+            async with coval:
+                await fetch_queued(pool, coval, NOW, NAMES, "projects/p/topics/alerts")
+    finally:
+        await pool.close()
+
+    assert alerts == [
+        (
+            "projects/p/topics/alerts",
+            {
+                "job": "s2s-fetch-queue",
+                "failure": "any metric scoring",
+                "error": (
+                    "Coval never scored any metric. Calls: 1. Personas: calm. Models: gpt-live"
+                ),
+                "scenario": "interruption-yield.v1",
+            },
+        ),
+        (
+            "projects/p/topics/alerts",
+            {
+                "job": "s2s-fetch-queue",
+                "failure": "WorkflowAdherence scoring",
+                "error": (
+                    "Coval never scored WorkflowAdherence. Calls: 2. Personas: calm, noisy. "
+                    "Models: gpt-live, gpt-realtime-2"
+                ),
+                "scenario": "workflow-bank.v1",
+            },
+        ),
+    ]
+    gave_up = {
+        log["simulation_id"]: (log["persona"], log.get("unscored"))
+        for log in logs
+        if log["event"] == "s2s_fetch_gave_up"
+    }
+    assert gave_up == {
+        "sim-a": ("calm", ["WorkflowAdherence"]),
+        "sim-b": ("noisy", ["WorkflowAdherence"]),
+        "sim-c": ("calm", None),
+    }
+
+
+def test_an_alert_counts_the_models_that_do_not_fit() -> None:
+    calls = [
+        Queued(**_simulation(f"sim-{n}", NOW).model_dump(exclude={"model"}), model=f"model-{n:02}")
+        for n in range(40)
+    ]
+
+    text = _alert_text("WorkflowAdherence", calls)
+
+    assert len(text) <= ALERT_TEXT_LIMIT
+    assert text.startswith(
+        "Coval never scored WorkflowAdherence. Calls: 40. Personas: calm. Models: model-00, "
+    )
+    shown = text.count("model-")
+    assert 0 < shown < 40
+    assert text.endswith(f" and {40 - shown} more")
