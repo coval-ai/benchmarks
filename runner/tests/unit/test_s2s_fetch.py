@@ -551,6 +551,7 @@ def test_expected_sample_models_are_scoped_to_the_dataset_partition() -> None:
                     "prism": "b13",
                     "phonic-1": "b14",
                     "resia-fullplex-1": "b15",
+                    "realtime-1-mini": "b16",
                 },
             )
         },
@@ -573,6 +574,7 @@ def test_expected_sample_models_are_scoped_to_the_dataset_partition() -> None:
         ("rime", "prism"),
         ("phonic", "phonic-1"),
         ("resia", "resia-fullplex-1"),
+        ("fishaudio", "realtime-1-mini"),
     }
 
 
