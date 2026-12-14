@@ -67,14 +67,14 @@ def _call(
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
         for metric, value in scores.items():
             conn.execute(
-                "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, provider,"
-                " model, test_set, test_case, persona, started_at)"
-                " VALUES (%s, %s, %s, 'seed', %s, %s, 'case-1', %s, %s)",
+                "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, model_id,"
+                " test_set, test_case, persona, started_at)"
+                " VALUES (%s, %s, %s, %s, %s, 'case-1', %s, %s)",
                 (
                     simulation_id,
                     metric,
                     value,
-                    model,
+                    _model_id(postgresql, model),
                     test_set,
                     persona,
                     NOW - timedelta(days=days_ago),
@@ -89,14 +89,13 @@ async def test_scores_are_stats_over_the_windows_calls(
         _call(postgresql, f"clean-{index}", {"V2V": v2v})
     _call(postgresql, "hard-0", {"V2V": 400.0}, persona="hard")
     _call(postgresql, "old", {"V2V": 9000.0}, days_ago=10)
-    _call(postgresql, "unregistered", {"V2V": 9000.0}, model="nobody")
     _call(postgresql, "still-fetching", {"V2V": 9000.0})
     with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
         conn.execute(
-            "INSERT INTO benchmarks_v2.s2s_fetch_queue (simulation_id, provider, model,"
+            "INSERT INTO benchmarks_v2.s2s_fetch_queue (simulation_id, model_id,"
             " test_set, test_case, persona, started_at)"
-            " VALUES ('still-fetching', 'seed', 'voice', 'workflow-bank.v1', 'case-1', 'clean',"
-            " now())"
+            " VALUES ('still-fetching', %s, 'workflow-bank.v1', 'case-1', 'clean', now())",
+            (_model_id(postgresql, "voice"),),
         )
     row = {
         "model_id": _model_id(postgresql, "voice"),
@@ -261,4 +260,19 @@ async def test_points_follow_the_same_rules_as_scores(client: AsyncClient, postg
         [],
         [(100.0, 1)],
         [(100.0, 1)],
+    ]
+
+
+async def test_a_renamed_model_keeps_its_scores(client: AsyncClient, postgresql: Any) -> None:
+    _call(postgresql, "clean-0", {"V2V": 100.0})
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute(
+            "UPDATE benchmarks_v2.models SET model = 'voice-renamed'"
+            " WHERE provider = 'seed' AND model = 'voice'"
+        )
+
+    answer = await client.get(URL)
+
+    assert [(row["model"], row["sample_count"]) for row in answer.json()["scores"]] == [
+        ("voice-renamed", 1)
     ]

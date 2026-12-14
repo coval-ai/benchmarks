@@ -30,9 +30,17 @@ class Simulation(BaseModel):
 
 
 class Queued(Simulation):
-    """A queued simulation, with what Corral said went wrong with the call if it failed."""
+    """A queued simulation, with what Corral said went wrong with the call if it failed.
 
+    ``provider`` and ``model`` are the model's current names.
+    """
+
+    model_id: int
     last_error: str | None = None
+
+
+class UnknownModel(ValueError):
+    """A simulation names a model that has no S2S row."""
 
 
 class Result(BaseModel):
@@ -51,19 +59,32 @@ class Result(BaseModel):
 
 
 async def enqueue(pool: AsyncConnectionPool[Any], simulation: Simulation) -> None:
-    """Queue *simulation* for fetching; one already queued is left as it is."""
+    """Queue *simulation* for fetching; one already queued is left as it is.
+
+    Raises ``UnknownModel`` when its provider and model name no S2S model.
+    """
     async with pool.connection() as conn:
+        row = await (
+            await conn.execute(
+                """
+                SELECT id FROM benchmarks_v2.models
+                WHERE modality = 'S2S' AND provider = %s AND model = %s
+                """,
+                (simulation.provider, simulation.model),
+            )
+        ).fetchone()
+        if row is None:
+            raise UnknownModel(f"no S2S model {simulation.provider}/{simulation.model}")
         await conn.execute(
             """
             INSERT INTO benchmarks_v2.s2s_fetch_queue
-                (simulation_id, provider, model, test_set, test_case, persona, started_at)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
+                (simulation_id, model_id, test_set, test_case, persona, started_at)
+            VALUES (%s, %s, %s, %s, %s, %s)
             ON CONFLICT (simulation_id) DO NOTHING
             """,
             (
                 simulation.simulation_id,
-                simulation.provider,
-                simulation.model,
+                row["id"],
                 simulation.test_set,
                 simulation.test_case,
                 simulation.persona,
@@ -87,10 +108,11 @@ async def queued(pool: AsyncConnectionPool[Any]) -> list[Queued]:
         rows = await (
             await conn.execute(
                 """
-                SELECT simulation_id, provider, model, test_set, test_case, persona, started_at,
-                       last_error
-                FROM benchmarks_v2.s2s_fetch_queue
-                ORDER BY started_at
+                SELECT q.simulation_id, m.provider, m.model, q.model_id, q.test_set,
+                       q.test_case, q.persona, q.started_at, q.last_error
+                FROM benchmarks_v2.s2s_fetch_queue q
+                JOIN benchmarks_v2.models m ON m.id = q.model_id
+                ORDER BY q.started_at
                 """
             )
         ).fetchall()
@@ -99,7 +121,7 @@ async def queued(pool: AsyncConnectionPool[Any]) -> list[Queued]:
 
 async def save(
     pool: AsyncConnectionPool[Any],
-    simulation: Simulation,
+    simulation: Queued,
     values: dict[str, float],
     *,
     done: bool,
@@ -110,9 +132,9 @@ async def save(
             await conn.execute(
                 """
                 INSERT INTO benchmarks_v2.s2s_results
-                    (simulation_id, metric, value, provider, model, test_set,
+                    (simulation_id, metric, value, model_id, test_set,
                      test_case, persona, started_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (simulation_id, metric)
                     DO UPDATE SET value = EXCLUDED.value, fetched_at = now()
                 """,
@@ -120,8 +142,7 @@ async def save(
                     simulation.simulation_id,
                     metric,
                     value,
-                    simulation.provider,
-                    simulation.model,
+                    simulation.model_id,
                     simulation.test_set,
                     simulation.test_case,
                     simulation.persona,
@@ -157,14 +178,15 @@ async def results(
         rows = await (
             await conn.execute(
                 """
-                SELECT simulation_id, metric, value, provider, model, test_set,
-                       test_case, persona, started_at, fetched_at
-                FROM benchmarks_v2.s2s_results
-                WHERE (%(model)s::text IS NULL OR model = %(model)s)
-                  AND (%(test_set)s::text IS NULL OR test_set = %(test_set)s)
-                  AND value NOT IN ('NaN', 'Infinity', '-Infinity')
-                  AND metric = ANY(%(metrics)s)
-                ORDER BY started_at DESC, simulation_id, metric
+                SELECT r.simulation_id, r.metric, r.value, m.provider, m.model, r.test_set,
+                       r.test_case, r.persona, r.started_at, r.fetched_at
+                FROM benchmarks_v2.s2s_results r
+                JOIN benchmarks_v2.models m ON m.id = r.model_id
+                WHERE (%(model)s::text IS NULL OR m.model = %(model)s)
+                  AND (%(test_set)s::text IS NULL OR r.test_set = %(test_set)s)
+                  AND r.value NOT IN ('NaN', 'Infinity', '-Infinity')
+                  AND r.metric = ANY(%(metrics)s)
+                ORDER BY r.started_at DESC, r.simulation_id, r.metric
                 LIMIT %(limit)s
                 """,
                 {
@@ -189,8 +211,7 @@ async def results(
 
 _CALLS: LiteralString = """
     FROM benchmarks_v2.s2s_results r
-    JOIN benchmarks_v2.models m
-      ON m.modality = 'S2S' AND m.provider = r.provider AND m.model = r.model
+    JOIN benchmarks_v2.models m ON m.id = r.model_id
     CROSS JOIN LATERAL (
         SELECT split_part(r.test_set, '.', 1) AS benchmark,
                substr(r.test_set, strpos(r.test_set || '.', '.') + 1) AS benchmark_version

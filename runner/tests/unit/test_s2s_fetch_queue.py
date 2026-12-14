@@ -43,6 +43,16 @@ NAMES = metric_names(
 )
 
 
+def _migrate(conn: psycopg.Connection[Any]) -> None:
+    apply_migrations(conn)
+    conn.execute(
+        "INSERT INTO benchmarks_v2.models (modality, provider, model, updated_by_user_id)"
+        " VALUES ('S2S', 'openai', 'gpt-realtime-2', 'tests'),"
+        " ('S2S', 'openai', 'gpt-live', 'tests')"
+    )
+    conn.commit()
+
+
 def _simulation(simulation_id: str, started_at: datetime) -> Simulation:
     return Simulation(
         simulation_id=simulation_id,
@@ -67,8 +77,8 @@ def _coval(metrics: dict[str, list[dict[str, Any]]]) -> httpx.AsyncClient:
 
 def _state(conn: psycopg.Connection[Any]) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
     results = conn.execute(
-        "SELECT simulation_id, metric, value, model FROM benchmarks_v2.s2s_results"
-        " ORDER BY simulation_id, metric"
+        "SELECT r.simulation_id, r.metric, r.value, m.model FROM benchmarks_v2.s2s_results r"
+        " JOIN benchmarks_v2.models m ON m.id = r.model_id ORDER BY r.simulation_id, r.metric"
     ).fetchall()
     queue = conn.execute(
         "SELECT simulation_id FROM benchmarks_v2.s2s_fetch_queue ORDER BY simulation_id"
@@ -79,7 +89,7 @@ def _state(conn: psycopg.Connection[Any]) -> tuple[list[tuple[Any, ...]], list[t
 async def test_scores_land_and_finished_simulations_leave(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     recent, old = NOW - timedelta(hours=2), NOW - timedelta(days=2)
     for simulation in (
@@ -118,7 +128,7 @@ async def test_scores_land_and_finished_simulations_leave(
 
 
 async def test_a_refetch_replaces_the_score(fetch_pg: psycopg.Connection[Any]) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     simulation = _simulation("sim-1", NOW - timedelta(hours=2))
 
@@ -132,7 +142,7 @@ async def test_a_refetch_replaces_the_score(fetch_pg: psycopg.Connection[Any]) -
 
 
 async def test_a_malformed_reply_does_not_stop_the_pass(fetch_pg: psycopg.Connection[Any]) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     await enqueue(pool, _simulation("sim-bad", NOW - timedelta(hours=3)))
     await enqueue(pool, _simulation("sim-good", NOW - timedelta(hours=2)))
@@ -156,7 +166,7 @@ async def test_a_malformed_reply_does_not_stop_the_pass(fetch_pg: psycopg.Connec
 async def test_a_score_that_is_not_a_number_counts_as_unscored(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     await enqueue(pool, _simulation("sim-1", NOW - timedelta(hours=2)))
     reply = b'{"metrics": [{"metric_id": "m-latency", "value": 0.64},' + (
@@ -174,7 +184,7 @@ async def test_a_score_that_is_not_a_number_counts_as_unscored(
 async def test_a_test_set_scores_under_its_own_metric_names(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     simulation = _simulation("sim-1", NOW - timedelta(hours=2)).model_copy(
         update={"test_set": "interruption-yield.v1"}
@@ -206,7 +216,7 @@ async def _fetch_one(
     started_at: datetime,
     metrics: list[dict[str, Any]],
 ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]]]:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     simulation = _simulation("sim-1", started_at).model_copy(update={"test_set": test_set})
     await enqueue(pool, simulation)
@@ -296,7 +306,7 @@ async def test_a_test_set_with_nothing_we_store_leaves_the_queue(
 async def test_a_call_that_fails_after_some_scores_landed_loses_them(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     await enqueue(pool, _simulation("sim-failed", NOW - timedelta(hours=2)))
     coval = _coval(
@@ -322,7 +332,7 @@ async def test_a_call_that_fails_after_some_scores_landed_loses_them(
 async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     recent, old = NOW - timedelta(hours=2), NOW - timedelta(days=2)
     queued = {
@@ -402,7 +412,7 @@ async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
 async def test_a_metric_coval_never_scored_gets_one_alert_per_test_set(
     fetch_pg: psycopg.Connection[Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    apply_migrations(fetch_pg)
+    _migrate(fetch_pg)
     pool = await open_pool(fetch_pg)
     old = NOW - timedelta(days=2)
     calls = {
@@ -474,7 +484,11 @@ async def test_a_metric_coval_never_scored_gets_one_alert_per_test_set(
 
 def test_an_alert_counts_the_models_that_do_not_fit() -> None:
     calls = [
-        Queued(**_simulation(f"sim-{n}", NOW).model_dump(exclude={"model"}), model=f"model-{n:02}")
+        Queued(
+            **_simulation(f"sim-{n}", NOW).model_dump(exclude={"model"}),
+            model=f"model-{n:02}",
+            model_id=n,
+        )
         for n in range(40)
     ]
 

@@ -493,6 +493,11 @@ def _load_schema(**connect_kwargs: Any) -> None:
         )
         with patch.object(decimal_scores, "op", SimpleNamespace(execute=conn.execute)):
             decimal_scores.upgrade()
+        s2s_model_id = import_module(
+            "coval_bench.db.migrations.versions.20261214_0082_s2s_model_id"
+        )
+        with patch.object(s2s_model_id, "op", SimpleNamespace(execute=conn.execute)):
+            s2s_model_id.upgrade()
 
 
 TAG_VOCABULARY: tuple[tuple[str, str], ...] = (
