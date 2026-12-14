@@ -76,6 +76,7 @@ def s2s_specs(settings: Settings) -> tuple[AgentSpec, ...]:
 SCENARIO_MODELS: tuple[tuple[str, str], ...] = (
     ("openai", "gpt-realtime"),
     ("openai", "gpt-realtime-2.1"),
+    ("openai", "gpt-realtime-2.1-mini"),
     ("openai", "gpt-live-1"),
     ("google", "gemini-live"),
     ("google", "gemini-3.8-live"),
@@ -110,7 +111,10 @@ def scenario_specs(settings: Settings) -> tuple[AgentSpec, ...]:
             continue
         unknown = sorted(set(ids.agents) - known)
         if unknown:
-            logger.warning("scenario_agents_unknown", scenario=scenario.slug, models=unknown)
+            raise RuntimeError(
+                f"coval_s2s_scenarios[{scenario.slug!r}].agents names unknown model(s) "
+                f"{unknown}; expected one of {sorted(known)}"
+            )
         metric_ids = {
             metric: ident
             for metric, ident in (
