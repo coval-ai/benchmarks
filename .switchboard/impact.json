@@ -29,6 +29,7 @@
       "include": [
         ".env.example",
         ".gitignore",
+        ".pre-commit-config.yaml",
         ".github/CODEOWNERS",
         ".github/dependabot.yml",
         "CONTRIBUTING.md",
