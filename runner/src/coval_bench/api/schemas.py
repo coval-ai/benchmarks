@@ -11,7 +11,7 @@ added later if needed.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -959,6 +959,28 @@ class S2SScoresResponse(BaseModel):
     """Response schema for GET /v3/s2s/scores."""
 
     scores: list[S2SScoreOut]
+
+
+class S2SScorePointOut(BaseModel):
+    """One model's score on one UTC day, over the day's calls."""
+
+    model_id: int
+    provider: str
+    model: str
+    benchmark_version: str
+    day: date
+    value: float
+    sample_count: int
+
+
+class S2SScorePointsResponse(BaseModel):
+    """Response schema for GET /v3/s2s/scores/points."""
+
+    benchmark: str
+    metric: str
+    statistic: Literal["mean", "p50", "p90", "p95", "max"]
+    unit: str
+    points: list[S2SScorePointOut]
 
 
 class ErrorResponse(BaseModel):

@@ -1,7 +1,7 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""GET /v3/s2s/scores over HTTP."""
+"""GET /v3/s2s/scores and its points over HTTP."""
 
 from __future__ import annotations
 
@@ -199,3 +199,66 @@ async def test_only_coval_sees_an_unlisted_test_set_or_a_coval_model(
         (voice_next, "workflow-bank", "v1"),
     ]
     assert listed(one_model) == [(voice, "id-roulette", "v2.1")]
+
+
+async def test_points_are_one_per_model_and_day(client: AsyncClient, postgresql: Any) -> None:
+    for index, v2v in enumerate((100.0, 200.0, 600.0)):
+        _call(postgresql, f"yesterday-{index}", {"V2V": v2v}, persona=("clean", "hard")[index % 2])
+    _call(postgresql, "earlier", {"V2V": 400.0}, days_ago=3)
+    _call(postgresql, "old", {"V2V": 9000.0}, days_ago=10)
+    _call(postgresql, "other-set", {"V2V": 9000.0}, test_set="id-roulette.v2")
+    _call(postgresql, "other-metric", {"CallLength": 9000.0})
+    params = {"benchmark": "workflow-bank", "metric": "V2V"}
+
+    mean = (await client.get(f"{URL}/points", params=params)).json()
+    worst = (await client.get(f"{URL}/points", params={**params, "statistic": "max"})).json()
+
+    def day(days_ago: int) -> str:
+        return (NOW - timedelta(days=days_ago)).date().isoformat()
+
+    point = {
+        "model_id": _model_id(postgresql, "voice"),
+        "provider": "seed",
+        "model": "voice",
+        "benchmark_version": "v1",
+    }
+    assert mean == {
+        "benchmark": "workflow-bank",
+        "metric": "V2V",
+        "statistic": "mean",
+        "unit": "milliseconds",
+        "points": [
+            {**point, "day": day(3), "value": 400.0, "sample_count": 1},
+            {**point, "day": day(1), "value": 300.0, "sample_count": 3},
+        ],
+    }
+    assert [(row["value"], row["sample_count"]) for row in worst["points"]] == [
+        (400.0, 1),
+        (600.0, 3),
+    ]
+
+
+async def test_points_follow_the_same_rules_as_scores(client: AsyncClient, postgresql: Any) -> None:
+    _call(postgresql, "unlisted", {"V2V": 100.0}, test_set="id-roulette.v2")
+    calls = {
+        "landed": {"InterruptionCueLanded": 1.0, "InterruptionYielded": 100.0},
+        "missed": {"InterruptionCueLanded": 0.0, "InterruptionYielded": 0.0},
+    }
+    for simulation_id, scores in calls.items():
+        _call(postgresql, simulation_id, scores, test_set="interruption-yield.v1")
+    unlisted = {"benchmark": "id-roulette", "metric": "V2V"}
+    yielded = {"benchmark": "interruption-yield", "metric": "InterruptionYielded"}
+    as_staff = bearer(org_id=COVAL_ORG)
+
+    anonymous = await client.get(f"{URL}/points", params=unlisted)
+    staff = await client.get(f"{URL}/points", params=unlisted, headers=as_staff)
+    judged = await client.get(f"{URL}/points", params=yielded, headers=as_staff)
+
+    def values(answer: Any) -> list[tuple[float, int]]:
+        return [(row["value"], row["sample_count"]) for row in answer.json()["points"]]
+
+    assert [values(answer) for answer in (anonymous, staff, judged)] == [
+        [],
+        [(100.0, 1)],
+        [(100.0, 1)],
+    ]

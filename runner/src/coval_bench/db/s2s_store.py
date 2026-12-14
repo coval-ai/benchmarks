@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, LiteralString
 
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
@@ -187,19 +187,7 @@ async def results(
     ]
 
 
-_SCORES = """
-    SELECT m.id AS model_id, m.provider, m.model,
-           t.benchmark, t.benchmark_version,
-           COALESCE(b.visibility, 'coval') AS benchmark_visibility,
-           r.persona AS condition, r.metric,
-           avg(r.value) AS mean, stddev_samp(r.value) AS stddev,
-           min(r.value) AS min,
-           percentile_cont(0.25) WITHIN GROUP (ORDER BY r.value) AS p25,
-           percentile_cont(0.5) WITHIN GROUP (ORDER BY r.value) AS p50,
-           percentile_cont(0.75) WITHIN GROUP (ORDER BY r.value) AS p75,
-           percentile_cont(0.9) WITHIN GROUP (ORDER BY r.value) AS p90,
-           percentile_cont(0.95) WITHIN GROUP (ORDER BY r.value) AS p95,
-           max(r.value) AS max, count(*) AS sample_count
+_CALLS: LiteralString = """
     FROM benchmarks_v2.s2s_results r
     JOIN benchmarks_v2.models m
       ON m.modality = 'S2S' AND m.provider = r.provider AND m.model = r.model
@@ -220,12 +208,81 @@ _SCORES = """
             SELECT 1 FROM benchmarks_v2.s2s_results p
             WHERE p.simulation_id = r.simulation_id AND p.metric = d.parent
               AND p.value > 0 AND p.value NOT IN ('NaN', 'Infinity', '-Infinity')))
+"""
+
+_SCORES: LiteralString = (
+    """
+    SELECT m.id AS model_id, m.provider, m.model,
+           t.benchmark, t.benchmark_version,
+           COALESCE(b.visibility, 'coval') AS benchmark_visibility,
+           r.persona AS condition, r.metric,
+           avg(r.value) AS mean, stddev_samp(r.value) AS stddev,
+           min(r.value) AS min,
+           percentile_cont(0.25) WITHIN GROUP (ORDER BY r.value) AS p25,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY r.value) AS p50,
+           percentile_cont(0.75) WITHIN GROUP (ORDER BY r.value) AS p75,
+           percentile_cont(0.9) WITHIN GROUP (ORDER BY r.value) AS p90,
+           percentile_cont(0.95) WITHIN GROUP (ORDER BY r.value) AS p95,
+           max(r.value) AS max, count(*) AS sample_count
+    """
+    + _CALLS
+    + """
     GROUP BY GROUPING SETS (
         (m.id, t.benchmark, t.benchmark_version, b.visibility, r.metric, r.persona),
         (m.id, t.benchmark, t.benchmark_version, b.visibility, r.metric)
     )
     ORDER BY m.id, t.benchmark, t.benchmark_version, r.metric, r.persona NULLS FIRST
 """
+)
+
+_POINTS: LiteralString = (
+    """
+    SELECT m.id AS model_id, m.provider, m.model, t.benchmark_version,
+           COALESCE(b.visibility, 'coval') AS benchmark_visibility,
+           (r.started_at AT TIME ZONE 'UTC')::date AS day,
+           CASE WHEN %(fraction)s::float8 IS NULL
+                THEN avg(r.value)
+                ELSE percentile_cont(COALESCE(%(fraction)s::float8, 0.5))
+                     WITHIN GROUP (ORDER BY r.value)
+           END AS value,
+           count(*) AS sample_count
+    """
+    + _CALLS
+    + """
+      AND r.metric = %(metric)s AND t.benchmark = %(benchmark)s
+    GROUP BY m.id, t.benchmark_version, b.visibility, 6
+    ORDER BY m.id, t.benchmark_version, 6
+"""
+)
+
+
+def _calls_since(since: datetime) -> dict[str, Any]:
+    """The parameters ``_CALLS`` takes."""
+    depends = {
+        metric.value: spec.depends_on.value
+        for metric, spec in METRIC_SPECS.items()
+        if spec.depends_on is not None
+    }
+    return {
+        "since": since,
+        "metrics": [metric.value for metric in Metric],
+        "metrics_with_parent": list(depends),
+        "parents": list(depends.values()),
+    }
+
+
+async def _rows(
+    pool: AsyncConnectionPool[Any], query: LiteralString, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    async with (
+        pool.connection() as conn,
+        conn.transaction(),
+        conn.cursor(row_factory=dict_row) as cur,
+    ):
+        await cur.execute("SET LOCAL statement_timeout = '10s'")
+        await cur.execute(query, params)
+        rows: list[dict[str, Any]] = await cur.fetchall()
+        return rows
 
 
 async def fetch_scores(pool: AsyncConnectionPool[Any], *, since: datetime) -> list[dict[str, Any]]:
@@ -237,25 +294,23 @@ async def fetch_scores(pool: AsyncConnectionPool[Any], *, since: datetime) -> li
     is left out. A metric that depends on another counts only the calls where that one is
     above zero. Raises ``QueryCanceled`` after ten seconds.
     """
-    depends = {
-        metric.value: spec.depends_on.value
-        for metric, spec in METRIC_SPECS.items()
-        if spec.depends_on is not None
-    }
-    async with (
-        pool.connection() as conn,
-        conn.transaction(),
-        conn.cursor(row_factory=dict_row) as cur,
-    ):
-        await cur.execute("SET LOCAL statement_timeout = '10s'")
-        await cur.execute(
-            _SCORES,
-            {
-                "since": since,
-                "metrics": [metric.value for metric in Metric],
-                "metrics_with_parent": list(depends),
-                "parents": list(depends.values()),
-            },
-        )
-        rows: list[dict[str, Any]] = await cur.fetchall()
-        return rows
+    return await _rows(pool, _SCORES, _calls_since(since))
+
+
+async def fetch_score_points(
+    pool: AsyncConnectionPool[Any],
+    *,
+    benchmark: str,
+    metric: str,
+    since: datetime,
+    fraction: float | None = None,
+) -> list[dict[str, Any]]:
+    """One point per registered model, benchmark version and UTC day since *since*.
+
+    A point is *metric* over the day's calls on *benchmark*, every persona together: the
+    mean, or the *fraction* percentile when one is given (1 is the maximum). The calls
+    that count are the ones ``fetch_scores`` counts. Raises ``QueryCanceled`` after ten
+    seconds.
+    """
+    params = {"benchmark": benchmark, "metric": metric, "fraction": fraction}
+    return await _rows(pool, _POINTS, _calls_since(since) | params)

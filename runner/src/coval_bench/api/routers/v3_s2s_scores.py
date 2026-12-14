@@ -1,7 +1,8 @@
 # Copyright 2026 The Coval Benchmarks Authors
 # SPDX-License-Identifier: Apache-2.0
 
-"""GET /v3/s2s/scores: each model's S2S scores over a time range, from the fetched calls."""
+"""GET /v3/s2s/scores and its points: each model's S2S scores over a time range, from the
+fetched calls."""
 
 from __future__ import annotations
 
@@ -20,14 +21,28 @@ from coval_bench.api.cache import get_or_fill
 from coval_bench.api.common import WINDOW_DURATIONS
 from coval_bench.api.deps import get_cache, get_cache_locks, get_pool
 from coval_bench.api.ratelimit import limiter
-from coval_bench.api.schemas import ErrorResponse, S2SScoreOut, S2SScoresResponse
+from coval_bench.api.schemas import (
+    ErrorResponse,
+    S2SScoreOut,
+    S2SScorePointOut,
+    S2SScorePointsResponse,
+    S2SScoresResponse,
+)
 from coval_bench.api.v3_access import Sees, visible
-from coval_bench.db.s2s_store import fetch_scores
+from coval_bench.db.s2s_store import fetch_score_points, fetch_scores
 from coval_bench.registries import METRIC_SPECS, Metric
 
 router = APIRouter(tags=["s2s"])
 
 WindowLiteral = Literal["7d", "30d"]
+StatisticLiteral = Literal["mean", "p50", "p90", "p95", "max"]
+_FRACTIONS: dict[str, float | None] = {
+    "mean": None,
+    "p50": 0.5,
+    "p90": 0.9,
+    "p95": 0.95,
+    "max": 1.0,
+}
 _STATS = ("mean", "min", "p25", "p50", "p75", "p90", "p95", "max")
 
 
@@ -89,3 +104,62 @@ async def get_scores(
         and model_id in (None, row["model_id"])
     ]
     return S2SScoresResponse(scores=scores)
+
+
+@router.get(
+    "/s2s/scores/points",
+    response_model=S2SScorePointsResponse,
+    responses={400: {"model": ErrorResponse}},
+)
+@limiter.limit("60/minute")
+async def get_score_points(
+    request: Request,  # required by slowapi
+    benchmark: str = Query(...),
+    metric: Metric = Query(...),
+    window: WindowLiteral = Query(default="7d"),
+    statistic: StatisticLiteral = Query(default="mean"),
+    pool: AsyncConnectionPool[Any] = Depends(get_pool),
+    sees: Sees = Depends(visible),
+) -> S2SScorePointsResponse:
+    """Every model's *metric* on *benchmark* over the window, as points for a chart.
+
+    There is one point per model, benchmark version and UTC day, over that day's calls
+    with every caller condition together. A point is the mean, or with ``statistic`` a
+    percentile or the maximum. The calls that count are the ones
+    ``/s2s/scores`` counts, and a day with none has no point. The window's first day is
+    whole, so it starts at that day's UTC midnight.
+    """
+    first_day = (datetime.now(UTC) - WINDOW_DURATIONS[window]).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    try:
+        rows = await fetch_score_points(
+            pool,
+            benchmark=benchmark,
+            metric=metric.value,
+            since=first_day,
+            fraction=_FRACTIONS[statistic],
+        )
+    except psycopg.Error as exc:
+        raise HTTPException(503, "s2s scores are unavailable") from exc
+
+    points = [
+        S2SScorePointOut(
+            model_id=row["model_id"],
+            provider=row["provider"],
+            model=row["model"],
+            benchmark_version=row["benchmark_version"],
+            day=row["day"],
+            value=round(row["value"], 2),
+            sample_count=row["sample_count"],
+        )
+        for row in rows
+        if sees(row["model_id"], metric.value, benchmark=row["benchmark_visibility"])
+    ]
+    return S2SScorePointsResponse(
+        benchmark=benchmark,
+        metric=metric.value,
+        statistic=statistic,
+        unit=METRIC_SPECS[metric].units,
+        points=points,
+    )
