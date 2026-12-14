@@ -18,19 +18,24 @@ from coval_bench.api.deps import get_pool
 from coval_bench.api.ratelimit import limiter
 from coval_bench.api.schemas import ErrorResponse, S2SResultOut, S2SResultsResponse
 from coval_bench.api.v3_access import coval_only
-from coval_bench.db.s2s_store import Simulation, enqueue, mark_failed, results
+from coval_bench.db.s2s_store import Simulation, UnknownModel, enqueue, mark_failed, results
 
 router = APIRouter(tags=["s2s"], dependencies=[Depends(coval_only)])
 
 
-@router.post("/s2s/simulations", status_code=204)
+@router.post("/s2s/simulations", status_code=204, responses={400: {"model": ErrorResponse}})
 async def enqueue_simulation(
     body: Simulation,
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
 ) -> None:
-    """Queue one simulation for fetching. Sending one that's still queued does nothing."""
+    """Queue one simulation for fetching. Sending one that's still queued does nothing.
+
+    Its provider and model must name an S2S model in the registry.
+    """
     try:
         await enqueue(pool, body)
+    except UnknownModel as exc:
+        raise HTTPException(400, str(exc)) from exc
     except psycopg.Error as exc:
         raise HTTPException(503, "the fetch queue is unavailable") from exc
 

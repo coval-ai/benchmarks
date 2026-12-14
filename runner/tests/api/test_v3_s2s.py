@@ -13,7 +13,9 @@ import pytest
 from httpx import AsyncClient
 
 from coval_bench.api import clerk
-from tests.api.conftest import COVAL_ORG, EA_ORG, _make_db_url
+from coval_bench.registries import RegisteredModel
+from coval_bench.registries.benchmarks import Benchmark
+from tests.api.conftest import COVAL_ORG, EA_ORG, _make_db_url, add_models
 
 URL = "/v3/s2s/simulations"
 COVAL_KEY = {"Authorization": "Bearer ak_coval"}
@@ -26,6 +28,24 @@ SIMULATION = {
     "persona": "calm",
     "started_at": "2026-12-08T09:00:00Z",
 }
+
+
+@pytest.fixture(autouse=True)
+def _models(postgresql: Any) -> None:
+    add_models(
+        postgresql,
+        *(
+            RegisteredModel(
+                benchmark=Benchmark.S2S,
+                provider="openai",
+                model=model,
+                latency=False,
+                quality=False,
+                visibility="public",
+            )
+            for model in ("gpt-realtime-2", "grok-voice-3.0")
+        ),
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -43,14 +63,15 @@ def _api_keys(monkeypatch: pytest.MonkeyPatch) -> None:
 def _queued(postgresql: Any) -> list[tuple[Any, ...]]:
     with psycopg.connect(_make_db_url(postgresql)) as conn:
         return conn.execute(
-            "SELECT simulation_id, provider, model, test_set, test_case, persona, started_at,"
-            " last_error FROM benchmarks_v2.s2s_fetch_queue"
+            "SELECT q.simulation_id, m.provider, m.model, q.test_set, q.test_case, q.persona,"
+            " q.started_at, q.last_error FROM benchmarks_v2.s2s_fetch_queue q"
+            " JOIN benchmarks_v2.models m ON m.id = q.model_id"
         ).fetchall()
 
 
 async def test_a_simulation_is_queued_once(client: AsyncClient, postgresql: Any) -> None:
     assert (await client.post(URL, json=SIMULATION, headers=COVAL_KEY)).status_code == 204
-    resent = {**SIMULATION, "model": "something-else"}
+    resent = {**SIMULATION, "model": "grok-voice-3.0"}
     assert (await client.post(URL, json=resent, headers=COVAL_KEY)).status_code == 204
 
     assert _queued(postgresql) == [
@@ -65,6 +86,17 @@ async def test_a_simulation_is_queued_once(client: AsyncClient, postgresql: Any)
             None,
         )
     ]
+
+
+async def test_a_simulation_of_an_unregistered_model_is_refused(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    unknown = {**SIMULATION, "model": "not-registered"}
+
+    response = await client.post(URL, json=unknown, headers=COVAL_KEY)
+
+    assert response.status_code == 400
+    assert _queued(postgresql) == []
 
 
 async def test_a_failed_call_is_recorded_on_its_queued_simulation(
@@ -100,11 +132,12 @@ async def test_a_partner_key_is_refused(client: AsyncClient, postgresql: Any) ->
 def _store(postgresql: Any, simulation_id: str, model: str, started_at: str) -> None:
     with psycopg.connect(_make_db_url(postgresql)) as conn:
         conn.execute(
-            "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, provider,"
-            " model, test_set, test_case, persona, started_at, fetched_at)"
-            " VALUES (%s, 'V2V', 812.5, 'openai', %s, 'workflow-bank.v1', 'email-1',"
-            " 'calm', %s, '2026-12-08T10:00:00Z')",
-            (simulation_id, model, started_at),
+            "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, model_id,"
+            " test_set, test_case, persona, started_at, fetched_at)"
+            " SELECT %s, 'V2V', 812.5, id, 'workflow-bank.v1', 'email-1', 'calm', %s,"
+            " '2026-12-08T10:00:00Z' FROM benchmarks_v2.models"
+            " WHERE modality = 'S2S' AND provider = 'openai' AND model = %s",
+            (simulation_id, started_at, model),
         )
 
 
@@ -163,8 +196,10 @@ async def test_a_stored_score_that_is_not_a_number_is_left_out(
     _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
     with psycopg.connect(_make_db_url(postgresql)) as conn:
         conn.execute(
-            "INSERT INTO benchmarks_v2.s2s_results SELECT simulation_id, bad.metric, bad.value,"
-            " provider, model, test_set, test_case, persona, started_at, fetched_at"
+            "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, model_id,"
+            " test_set, test_case, persona, started_at, fetched_at)"
+            " SELECT simulation_id, bad.metric, bad.value, model_id, test_set, test_case,"
+            " persona, started_at, fetched_at"
             " FROM benchmarks_v2.s2s_results, (VALUES ('CallLength', 'NaN'::float8),"
             " ('WER', 'Infinity'::float8), ('TTFS', '-Infinity'::float8))"
             " AS bad(metric, value)"
@@ -181,8 +216,10 @@ async def test_a_row_stored_under_a_coval_metric_id_is_left_out(
     _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
     with psycopg.connect(_make_db_url(postgresql)) as conn:
         conn.execute(
-            "INSERT INTO benchmarks_v2.s2s_results SELECT simulation_id, '8GPonLFMriefcEYRkZ8hLf',"
-            " 0.8125, provider, model, test_set, test_case, persona, started_at, fetched_at"
+            "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, model_id,"
+            " test_set, test_case, persona, started_at, fetched_at)"
+            " SELECT simulation_id, '8GPonLFMriefcEYRkZ8hLf', 0.8125, model_id, test_set,"
+            " test_case, persona, started_at, fetched_at"
             " FROM benchmarks_v2.s2s_results"
         )
 
