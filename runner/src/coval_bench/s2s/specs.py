@@ -110,10 +110,7 @@ def scenario_specs(settings: Settings) -> tuple[AgentSpec, ...]:
             continue
         unknown = sorted(set(ids.agents) - known)
         if unknown:
-            raise RuntimeError(
-                f"coval_s2s_scenarios[{scenario.slug!r}].agents names unknown model(s) "
-                f"{unknown}; expected one of {sorted(known)}"
-            )
+            logger.warning("scenario_agents_unknown", scenario=scenario.slug, models=unknown)
         metric_ids = {
             metric: ident
             for metric, ident in (

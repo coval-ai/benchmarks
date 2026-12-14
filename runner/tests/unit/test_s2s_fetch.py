@@ -3214,16 +3214,17 @@ def test_an_unknown_scenario_slug_is_rejected_at_load() -> None:
         _settings(coval_s2s_scenarios={"happy_smile": ScenarioCovalIds(test_set_id="TSS")})
 
 
-def test_an_unknown_agent_model_key_faults() -> None:
+def test_an_agent_for_an_unknown_model_is_left_out() -> None:
     settings = _settings(
         coval_s2s_scenarios={
             "bank": ScenarioCovalIds(
-                test_set_id="TSB", agents={"gpt-realtime-1": "b1"}, personas={"clean": "p"}
+                test_set_id="TSB",
+                agents={"gpt-realtime": "b0", "gpt-realtime-1": "b1"},
+                personas={"clean": "p"},
             )
         }
     )
-    with pytest.raises(RuntimeError, match="unknown model"):
-        s2s_specs(settings)
+    assert {spec.agent_id for spec in s2s_specs(settings)} == {"b0", None}
 
 
 def test_unconfigured_scenarios_yield_no_specs() -> None:
