@@ -21,7 +21,6 @@ from coval_bench.api.cache import get_or_fill
 from coval_bench.api.common import WINDOW_DURATIONS
 from coval_bench.api.deps import get_cache, get_cache_locks, get_pool
 from coval_bench.api.ratelimit import limiter
-from coval_bench.api.routers.v3_latency import STATISTIC_FRACTIONS, PointStatisticLiteral
 from coval_bench.api.schemas import (
     ErrorResponse,
     S2SScoreOut,
@@ -36,6 +35,14 @@ from coval_bench.registries import METRIC_SPECS, Metric
 router = APIRouter(tags=["s2s"])
 
 WindowLiteral = Literal["7d", "30d"]
+StatisticLiteral = Literal["mean", "p50", "p90", "p95", "max"]
+_FRACTIONS: dict[str, float | None] = {
+    "mean": None,
+    "p50": 0.5,
+    "p90": 0.9,
+    "p95": 0.95,
+    "max": 1.0,
+}
 _STATS = ("mean", "min", "p25", "p50", "p75", "p90", "p95", "max")
 
 
@@ -110,7 +117,7 @@ async def get_score_points(
     benchmark: str = Query(...),
     metric: Metric = Query(...),
     window: WindowLiteral = Query(default="7d"),
-    statistic: PointStatisticLiteral = Query(default="default"),
+    statistic: StatisticLiteral = Query(default="mean"),
     pool: AsyncConnectionPool[Any] = Depends(get_pool),
     sees: Sees = Depends(visible),
 ) -> S2SScorePointsResponse:
@@ -118,7 +125,7 @@ async def get_score_points(
 
     There is one point per model, benchmark version and UTC day, over that day's calls
     with every caller condition together. A point is the mean, or with ``statistic`` a
-    percentile or (``p100``) the maximum. The calls that count are the ones
+    percentile or the maximum. The calls that count are the ones
     ``/s2s/scores`` counts, and a day with none has no point. The window's first day is
     whole, so it starts at that day's UTC midnight.
     """
@@ -131,7 +138,7 @@ async def get_score_points(
             benchmark=benchmark,
             metric=metric.value,
             since=first_day,
-            fraction=STATISTIC_FRACTIONS[statistic],
+            fraction=_FRACTIONS[statistic],
         )
     except psycopg.Error as exc:
         raise HTTPException(503, "s2s scores are unavailable") from exc
@@ -142,7 +149,7 @@ async def get_score_points(
             provider=row["provider"],
             model=row["model"],
             benchmark_version=row["benchmark_version"],
-            scheduled_at=row["scheduled_at"].astimezone(UTC),
+            day=row["day"],
             value=round(row["value"], 2),
             sample_count=row["sample_count"],
         )
@@ -154,6 +161,5 @@ async def get_score_points(
         metric=metric.value,
         statistic=statistic,
         unit=METRIC_SPECS[metric].units,
-        bucket_seconds=86400,
         points=points,
     )

@@ -211,11 +211,10 @@ async def test_points_are_one_per_model_and_day(client: AsyncClient, postgresql:
     params = {"benchmark": "workflow-bank", "metric": "V2V"}
 
     mean = (await client.get(f"{URL}/points", params=params)).json()
-    worst = (await client.get(f"{URL}/points", params={**params, "statistic": "p100"})).json()
+    worst = (await client.get(f"{URL}/points", params={**params, "statistic": "max"})).json()
 
     def day(days_ago: int) -> str:
-        at = (NOW - timedelta(days=days_ago)).replace(hour=0, minute=0, second=0, microsecond=0)
-        return at.isoformat().replace("+00:00", "Z")
+        return (NOW - timedelta(days=days_ago)).date().isoformat()
 
     point = {
         "model_id": _model_id(postgresql, "voice"),
@@ -226,12 +225,11 @@ async def test_points_are_one_per_model_and_day(client: AsyncClient, postgresql:
     assert mean == {
         "benchmark": "workflow-bank",
         "metric": "V2V",
-        "statistic": "default",
+        "statistic": "mean",
         "unit": "milliseconds",
-        "bucket_seconds": 86400,
         "points": [
-            {**point, "scheduled_at": day(3), "value": 400.0, "sample_count": 1},
-            {**point, "scheduled_at": day(1), "value": 300.0, "sample_count": 3},
+            {**point, "day": day(3), "value": 400.0, "sample_count": 1},
+            {**point, "day": day(1), "value": 300.0, "sample_count": 3},
         ],
     }
     assert [(row["value"], row["sample_count"]) for row in worst["points"]] == [

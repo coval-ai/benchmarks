@@ -239,7 +239,7 @@ _POINTS: LiteralString = (
     """
     SELECT m.id AS model_id, m.provider, m.model, t.benchmark_version,
            COALESCE(b.visibility, 'coval') AS benchmark_visibility,
-           date_bin('1 day', r.started_at, TIMESTAMPTZ '2000-01-01 00:00:00+00') AS scheduled_at,
+           (r.started_at AT TIME ZONE 'UTC')::date AS day,
            CASE WHEN %(fraction)s::float8 IS NULL
                 THEN avg(r.value)
                 ELSE percentile_cont(COALESCE(%(fraction)s::float8, 0.5))
