@@ -1,13 +1,20 @@
+# /// script
+# requires-python = ">=3.12,<3.13"
+# dependencies = [
+#     "numpy",
+#     "silero-vad==6.2.1",
+#     "soundfile",
+#     "torch",
+# ]
+# ///
 """Offline: compute per-clip speech-end offsets (ms) for the STT dataset.
 
-Standalone dev tool — NOT part of the runner, NOT under src/ (so it is not
-subject to the type check gate). Requires silero-vad + soundfile installed
-separately; they are deliberately not runner dependencies:
-
-    uv pip install silero-vad soundfile
+Standalone dev tool, not part of the runner. Its dependencies are declared
+above and locked in precompute_vad_offsets.py.lock, so uv builds the same
+environment (and the same Silero model) on every run.
 
 Usage:
-    python scripts/precompute_vad_offsets.py \
+    uv run --locked scripts/precompute_vad_offsets.py \
         --manifest src/coval_bench/datasets/manifests/stt-v1.json \
         --audio-dir /path/to/local/16k/wavs \
         [--write] [--min-silence-ms 300] [--speech-pad-ms 100]
