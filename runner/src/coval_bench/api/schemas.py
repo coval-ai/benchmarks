@@ -961,6 +961,29 @@ class S2SScoresResponse(BaseModel):
     scores: list[S2SScoreOut]
 
 
+class S2SScorePointOut(BaseModel):
+    """One model's score on one day, over the day's calls."""
+
+    model_id: int
+    provider: str
+    model: str
+    benchmark_version: str
+    scheduled_at: datetime
+    value: float
+    sample_count: int
+
+
+class S2SScorePointsResponse(BaseModel):
+    """Response schema for GET /v3/s2s/scores/points."""
+
+    benchmark: str
+    metric: str
+    statistic: Literal["default", "p25", "p50", "p75", "p90", "p95", "p100"] = "default"
+    unit: str
+    bucket_seconds: int
+    points: list[S2SScorePointOut]
+
+
 class ErrorResponse(BaseModel):
     """The body of every ``/v3`` error."""
 

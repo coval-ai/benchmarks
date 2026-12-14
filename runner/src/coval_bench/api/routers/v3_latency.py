@@ -51,7 +51,7 @@ WindowMetricLiteral = Literal["TTFT", "TTFS", "TTFA", "TTFARoundtrip", "TTFALead
 
 _METRICS: dict[str, tuple[MetricLiteral, ...]] = {"STT": ("TTFT", "TTFS"), "TTS": ("TTFA",)}
 PointStatisticLiteral = Literal["default", "p25", "p50", "p75", "p90", "p95", "p100"]
-_FRACTIONS: dict[str, float | None] = {
+STATISTIC_FRACTIONS: dict[str, float | None] = {
     "default": None,
     "p25": 0.25,
     "p50": 0.5,
@@ -243,7 +243,7 @@ async def get_latency_points(
             metric=metric,
             since=datetime.now(UTC) - WINDOW_DURATIONS[window],
             bucket=bucket,
-            fraction=_FRACTIONS[statistic],
+            fraction=STATISTIC_FRACTIONS[statistic],
         )
     except psycopg.Error as exc:
         raise HTTPException(503, "latency results are unavailable") from exc
