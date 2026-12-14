@@ -90,6 +90,14 @@ async def test_scores_are_stats_over_the_windows_calls(
     _call(postgresql, "hard-0", {"V2V": 400.0}, persona="hard")
     _call(postgresql, "old", {"V2V": 9000.0}, days_ago=10)
     _call(postgresql, "unregistered", {"V2V": 9000.0}, model="nobody")
+    _call(postgresql, "still-fetching", {"V2V": 9000.0})
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO benchmarks_v2.s2s_fetch_queue (simulation_id, provider, model,"
+            " test_set, test_case, persona, started_at)"
+            " VALUES ('still-fetching', 'seed', 'voice', 'workflow-bank.v1', 'case-1', 'clean',"
+            " now())"
+        )
     row = {
         "model_id": _model_id(postgresql, "voice"),
         "provider": "seed",

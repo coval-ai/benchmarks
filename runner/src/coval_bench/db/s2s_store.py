@@ -213,9 +213,13 @@ _SCORES = """
     WHERE r.started_at >= %(since)s
       AND r.value NOT IN ('NaN', 'Infinity', '-Infinity')
       AND r.metric = ANY(%(metrics)s)
+      AND NOT EXISTS (
+            SELECT 1 FROM benchmarks_v2.s2s_fetch_queue q
+            WHERE q.simulation_id = r.simulation_id)
       AND (d.parent IS NULL OR EXISTS (
             SELECT 1 FROM benchmarks_v2.s2s_results p
-            WHERE p.simulation_id = r.simulation_id AND p.metric = d.parent AND p.value > 0))
+            WHERE p.simulation_id = r.simulation_id AND p.metric = d.parent
+              AND p.value > 0 AND p.value NOT IN ('NaN', 'Infinity', '-Infinity')))
     GROUP BY GROUPING SETS (
         (m.id, t.benchmark, t.benchmark_version, b.visibility, r.metric, r.persona),
         (m.id, t.benchmark, t.benchmark_version, b.visibility, r.metric)
@@ -229,9 +233,9 @@ async def fetch_scores(pool: AsyncConnectionPool[Any], *, since: datetime) -> li
 
     Each group has a row over every persona, with a null ``condition``, and a row per
     persona. A test set is ``<benchmark>.<version>``, split at its first dot, and one with
-    no S2S benchmark of that name is at the coval level. A metric that depends on another
-    counts only the calls where that one is above zero. Raises ``QueryCanceled`` after
-    ten seconds.
+    no S2S benchmark of that name is at the coval level. A call still in the fetch queue
+    is left out. A metric that depends on another counts only the calls where that one is
+    above zero. Raises ``QueryCanceled`` after ten seconds.
     """
     depends = {
         metric.value: spec.depends_on.value

@@ -17,7 +17,7 @@ from psycopg_pool import AsyncConnectionPool
 from starlette.requests import Request
 
 from coval_bench.api.cache import get_or_fill
-from coval_bench.api.common import WINDOW_DURATIONS, WindowLiteral
+from coval_bench.api.common import WINDOW_DURATIONS
 from coval_bench.api.deps import get_cache, get_cache_locks, get_pool
 from coval_bench.api.ratelimit import limiter
 from coval_bench.api.schemas import ErrorResponse, S2SScoreOut, S2SScoresResponse
@@ -27,6 +27,7 @@ from coval_bench.registries import METRIC_SPECS, Metric
 
 router = APIRouter(tags=["s2s"])
 
+WindowLiteral = Literal["7d", "30d"]
 _STATS = ("mean", "min", "p25", "p50", "p75", "p90", "p95", "max")
 
 
@@ -54,8 +55,8 @@ async def get_scores(
     its version, which is ``benchmark_version``. A call counts toward a metric only if it
     has a score for it, so ``sample_count`` differs between a model's metrics.
     ``InterruptionYielded`` and ``BackchannelContinued`` count only the calls where the
-    interruption cue landed. The rows are cached for every caller; what each caller may
-    see is decided after.
+    interruption cue landed. A call counts once its scores have all been fetched. The
+    rows are cached for every caller; what each caller may see is decided after.
     """
 
     async def fill() -> list[dict[str, Any]]:
