@@ -853,6 +853,8 @@ export interface paths {
         /**
          * Enqueue Simulation
          * @description Queue one simulation for fetching. Sending one that's still queued does nothing.
+         *
+         *     Its provider and model must name an S2S model in the registry.
          */
         post: operations["enqueue_simulation_v3_s2s_simulations_post"];
         delete?: never;
@@ -893,6 +895,61 @@ export interface paths {
          * @description The newest fetched scores, one row per simulation and metric. ``limit`` counts rows.
          */
         get: operations["list_results_v3_s2s_results_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/s2s/scores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Scores
+         * @description One row per model, benchmark and metric: stats over the window's calls, every
+         *     caller condition together.
+         *
+         *     ``breakdown=condition`` returns one row per condition instead, each naming its
+         *     ``condition``; a response never holds both levels. A benchmark is a test set without
+         *     its version, which is ``benchmark_version``. A call counts toward a metric only if it
+         *     has a score for it, so ``sample_count`` differs between a model's metrics.
+         *     ``InterruptionYielded`` and ``BackchannelContinued`` count only the calls where the
+         *     interruption cue landed. A call counts once its scores have all been fetched. The
+         *     rows are cached for every caller; what each caller may see is decided after.
+         */
+        get: operations["get_scores_v3_s2s_scores_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/s2s/scores/points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Score Points
+         * @description Every model's *metric* on *benchmark* over the window, as points for a chart.
+         *
+         *     There is one point per model, benchmark version and UTC day, over that day's calls
+         *     with every caller condition together. A point is the mean, or with ``statistic`` a
+         *     percentile or the maximum. The calls that count are the ones
+         *     ``/s2s/scores`` counts, and a day with none has no point. The window's first day is
+         *     whole, so it starts at that day's UTC midnight.
+         */
+        get: operations["get_score_points_v3_s2s_scores_points_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1809,6 +1866,12 @@ export interface components {
          */
         Licensing: "proprietary" | "open-weight";
         /**
+         * Metric
+         * @description Canonical metric identifiers as stored in ``results.metric_type``.
+         * @enum {string}
+         */
+        Metric: "WER" | "TTFT" | "TTFS" | "TTFA" | "TTFARoundtrip" | "TTFALeadingSilence" | "RTF" | "AudioToFinal" | "V2V" | "InstructionFollowing" | "InterruptionRate" | "CallLength" | "ExpectedBehaviorAdherence" | "WorkflowAdherence" | "CharacterErrorRate" | "STT_TTS_CER" | "ToolCallCount" | "InterruptionCueLanded" | "InterruptionYielded" | "BackchannelContinued";
+        /**
          * MetricOut
          * @description A metric on ``/v3``. Everything after ``visibility`` is null unless coval staff ask.
          */
@@ -2481,6 +2544,102 @@ export interface components {
             start_offset?: number | null;
             /** End Offset */
             end_offset?: number | null;
+        };
+        /**
+         * S2SScoreOut
+         * @description One model's scores on one metric of a benchmark, over the calls in a time range.
+         *     ``condition`` is set only on a per-condition row.
+         */
+        S2SScoreOut: {
+            /** Model Id */
+            model_id: number;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Benchmark */
+            benchmark: string;
+            /** Benchmark Version */
+            benchmark_version: string;
+            /** Condition */
+            condition: string | null;
+            /** Metric */
+            metric: string;
+            /** Unit */
+            unit: string;
+            /** Mean */
+            mean: number;
+            /**
+             * Stddev
+             * @description Null when there is one call.
+             */
+            stddev: number | null;
+            /** Min */
+            min: number;
+            /** P25 */
+            p25: number;
+            /** P50 */
+            p50: number;
+            /** P75 */
+            p75: number;
+            /** P90 */
+            p90: number;
+            /** P95 */
+            p95: number;
+            /** Max */
+            max: number;
+            /** Sample Count */
+            sample_count: number;
+        };
+        /**
+         * S2SScorePointOut
+         * @description One model's score on one UTC day, over the day's calls.
+         */
+        S2SScorePointOut: {
+            /** Model Id */
+            model_id: number;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Benchmark Version */
+            benchmark_version: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Value */
+            value: number;
+            /** Sample Count */
+            sample_count: number;
+        };
+        /**
+         * S2SScorePointsResponse
+         * @description Response schema for GET /v3/s2s/scores/points.
+         */
+        S2SScorePointsResponse: {
+            /** Benchmark */
+            benchmark: string;
+            /** Metric */
+            metric: string;
+            /**
+             * Statistic
+             * @enum {string}
+             */
+            statistic: "mean" | "p50" | "p90" | "p95" | "max";
+            /** Unit */
+            unit: string;
+            /** Points */
+            points: components["schemas"]["S2SScorePointOut"][];
+        };
+        /**
+         * S2SScoresResponse
+         * @description Response schema for GET /v3/s2s/scores.
+         */
+        S2SScoresResponse: {
+            /** Scores */
+            scores: components["schemas"]["S2SScoreOut"][];
         };
         /**
          * SeriesPoint
@@ -4688,6 +4847,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4756,6 +4924,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["S2SResultsResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scores_v3_s2s_scores_get: {
+        parameters: {
+            query?: {
+                window?: "7d" | "30d";
+                benchmark?: string | null;
+                metric?: string | null;
+                model_id?: number | null;
+                breakdown?: "condition" | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S2SScoresResponse"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_score_points_v3_s2s_scores_points_get: {
+        parameters: {
+            query: {
+                benchmark: string;
+                metric: components["schemas"]["Metric"];
+                window?: "7d" | "30d";
+                statistic?: "mean" | "p50" | "p90" | "p95" | "max";
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["S2SScorePointsResponse"];
                 };
             };
             /** @description Bad Request */
