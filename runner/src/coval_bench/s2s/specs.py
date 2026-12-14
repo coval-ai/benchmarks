@@ -90,6 +90,7 @@ SCENARIO_MODELS: tuple[tuple[str, str], ...] = (
     ("rime", "prism"),
     ("phonic", "phonic-1"),
     ("resia", "resia-fullplex-1"),
+    ("fishaudio", "realtime-1-mini"),
 )
 
 
