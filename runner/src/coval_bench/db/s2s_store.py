@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
+from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from coval_bench.registries import Metric
+from coval_bench.registries import METRIC_SPECS, Metric
 
 
 class Simulation(BaseModel):
@@ -184,3 +185,73 @@ async def results(
         )
         for row in rows
     ]
+
+
+_SCORES = """
+    SELECT m.id AS model_id, m.provider, m.model,
+           t.benchmark, t.benchmark_version,
+           COALESCE(b.visibility, 'coval') AS benchmark_visibility,
+           r.persona AS condition, r.metric,
+           avg(r.value) AS mean, stddev_samp(r.value) AS stddev,
+           min(r.value) AS min,
+           percentile_cont(0.25) WITHIN GROUP (ORDER BY r.value) AS p25,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY r.value) AS p50,
+           percentile_cont(0.75) WITHIN GROUP (ORDER BY r.value) AS p75,
+           percentile_cont(0.9) WITHIN GROUP (ORDER BY r.value) AS p90,
+           percentile_cont(0.95) WITHIN GROUP (ORDER BY r.value) AS p95,
+           max(r.value) AS max, count(*) AS sample_count
+    FROM benchmarks_v2.s2s_results r
+    JOIN benchmarks_v2.models m
+      ON m.modality = 'S2S' AND m.provider = r.provider AND m.model = r.model
+    CROSS JOIN LATERAL (
+        SELECT split_part(r.test_set, '.', 1) AS benchmark,
+               substr(r.test_set, strpos(r.test_set || '.', '.') + 1) AS benchmark_version
+    ) t
+    LEFT JOIN benchmarks_v2.benchmarks b ON b.slug = t.benchmark AND b.modality = 'S2S'
+    LEFT JOIN unnest(%(metrics_with_parent)s::text[], %(parents)s::text[]) AS d(metric, parent)
+      ON d.metric = r.metric
+    WHERE r.started_at >= %(since)s
+      AND r.value NOT IN ('NaN', 'Infinity', '-Infinity')
+      AND r.metric = ANY(%(metrics)s)
+      AND (d.parent IS NULL OR EXISTS (
+            SELECT 1 FROM benchmarks_v2.s2s_results p
+            WHERE p.simulation_id = r.simulation_id AND p.metric = d.parent AND p.value > 0))
+    GROUP BY GROUPING SETS (
+        (m.id, t.benchmark, t.benchmark_version, b.visibility, r.metric, r.persona),
+        (m.id, t.benchmark, t.benchmark_version, b.visibility, r.metric)
+    )
+    ORDER BY m.id, t.benchmark, t.benchmark_version, r.metric, r.persona NULLS FIRST
+"""
+
+
+async def fetch_scores(pool: AsyncConnectionPool[Any], *, since: datetime) -> list[dict[str, Any]]:
+    """Stats over the calls started since *since*, per registered model, test set and metric.
+
+    Each group has a row over every persona, with a null ``condition``, and a row per
+    persona. A test set is ``<benchmark>.<version>``, split at its first dot, and one with
+    no S2S benchmark of that name is at the coval level. A metric that depends on another
+    counts only the calls where that one is above zero. Raises ``QueryCanceled`` after
+    ten seconds.
+    """
+    depends = {
+        metric.value: spec.depends_on.value
+        for metric, spec in METRIC_SPECS.items()
+        if spec.depends_on is not None
+    }
+    async with (
+        pool.connection() as conn,
+        conn.transaction(),
+        conn.cursor(row_factory=dict_row) as cur,
+    ):
+        await cur.execute("SET LOCAL statement_timeout = '10s'")
+        await cur.execute(
+            _SCORES,
+            {
+                "since": since,
+                "metrics": [metric.value for metric in Metric],
+                "metrics_with_parent": list(depends),
+                "parents": list(depends.values()),
+            },
+        )
+        rows: list[dict[str, Any]] = await cur.fetchall()
+        return rows

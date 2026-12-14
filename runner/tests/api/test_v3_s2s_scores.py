@@ -1,0 +1,193 @@
+# Copyright 2026 The Coval Benchmarks Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""GET /v3/s2s/scores over HTTP."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import psycopg
+import pytest
+from httpx import AsyncClient
+
+from coval_bench.registries import RegisteredModel
+from coval_bench.registries.benchmarks import Benchmark
+from tests.api.conftest import COVAL_ORG, _make_db_url, add_models, bearer
+
+URL = "/v3/s2s/scores"
+NOW = datetime.now(UTC)
+
+
+@pytest.fixture(autouse=True)
+def registry(postgresql: Any) -> None:
+    add_models(
+        postgresql,
+        *(
+            RegisteredModel(
+                benchmark=Benchmark.S2S,
+                provider="seed",
+                model=model,
+                latency=False,
+                quality=False,
+                visibility=visibility,
+            )
+            for model, visibility in (("voice", "public"), ("voice-next", "coval"))
+        ),
+    )
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO benchmarks_v2.benchmarks"
+            " (slug, modality, name, visibility, updated_by_user_id)"
+            " VALUES ('workflow-bank', 'S2S', 'Workflow bank', 'public', 'tests')"
+        )
+
+
+def _model_id(postgresql: Any, model: str) -> int:
+    with psycopg.connect(_make_db_url(postgresql)) as conn:
+        row = conn.execute(
+            "SELECT id FROM benchmarks_v2.models WHERE provider = 'seed' AND model = %s", (model,)
+        ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def _call(
+    postgresql: Any,
+    simulation_id: str,
+    scores: dict[str, float],
+    *,
+    model: str = "voice",
+    test_set: str = "workflow-bank.v1",
+    persona: str = "clean",
+    days_ago: int = 1,
+) -> None:
+    """One call's scores, one row per metric."""
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        for metric, value in scores.items():
+            conn.execute(
+                "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, value, provider,"
+                " model, test_set, test_case, persona, started_at)"
+                " VALUES (%s, %s, %s, 'seed', %s, %s, 'case-1', %s, %s)",
+                (
+                    simulation_id,
+                    metric,
+                    value,
+                    model,
+                    test_set,
+                    persona,
+                    NOW - timedelta(days=days_ago),
+                ),
+            )
+
+
+async def test_scores_are_stats_over_the_windows_calls(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    for index, v2v in enumerate((100.0, 200.0, 300.0)):
+        _call(postgresql, f"clean-{index}", {"V2V": v2v})
+    _call(postgresql, "hard-0", {"V2V": 400.0}, persona="hard")
+    _call(postgresql, "old", {"V2V": 9000.0}, days_ago=10)
+    _call(postgresql, "unregistered", {"V2V": 9000.0}, model="nobody")
+    row = {
+        "model_id": _model_id(postgresql, "voice"),
+        "provider": "seed",
+        "model": "voice",
+        "benchmark": "workflow-bank",
+        "benchmark_version": "v1",
+        "metric": "V2V",
+        "unit": "milliseconds",
+    }
+    clean = {
+        **row,
+        "condition": "clean",
+        "mean": 200.0,
+        "stddev": 100.0,
+        "min": 100.0,
+        "p25": 150.0,
+        "p50": 200.0,
+        "p75": 250.0,
+        "p90": 280.0,
+        "p95": 290.0,
+        "max": 300.0,
+        "sample_count": 3,
+    }
+    hard = {
+        **row,
+        "condition": "hard",
+        "stddev": None,
+        "sample_count": 1,
+        **dict.fromkeys(("mean", "min", "p25", "p50", "p75", "p90", "p95", "max"), 400.0),
+    }
+    pooled = {
+        **row,
+        "condition": None,
+        "mean": 250.0,
+        "stddev": 129.1,
+        "min": 100.0,
+        "p25": 175.0,
+        "p50": 250.0,
+        "p75": 325.0,
+        "p90": 370.0,
+        "p95": 385.0,
+        "max": 400.0,
+        "sample_count": 4,
+    }
+
+    together = await client.get(URL)
+    by_condition = await client.get(URL, params={"breakdown": "condition"})
+    month = await client.get(URL, params={"window": "30d", "metric": "V2V"})
+
+    assert together.json() == {"scores": [pooled]}
+    assert by_condition.json() == {"scores": [clean, hard]}
+    assert [(row["max"], row["sample_count"]) for row in month.json()["scores"]] == [(9000.0, 5)]
+
+
+async def test_a_judge_of_the_interruption_counts_only_calls_where_the_cue_landed(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    calls = {
+        "landed": {"InterruptionCueLanded": 1.0, "InterruptionYielded": 100.0},
+        "missed": {"InterruptionCueLanded": 0.0, "InterruptionYielded": 0.0},
+        "no-cue-score": {"InterruptionYielded": 0.0},
+    }
+    for simulation_id, scores in calls.items():
+        _call(postgresql, simulation_id, scores, test_set="interruption-yield.v1")
+
+    answer = await client.get(URL, headers=bearer(org_id=COVAL_ORG))
+
+    assert [
+        (row["metric"], row["mean"], row["sample_count"]) for row in answer.json()["scores"]
+    ] == [("InterruptionCueLanded", 0.5, 2), ("InterruptionYielded", 100.0, 1)]
+
+
+async def test_only_coval_sees_an_unlisted_test_set_or_a_coval_model(
+    client: AsyncClient, postgresql: Any
+) -> None:
+    _call(postgresql, "public", {"V2V": 100.0})
+    _call(postgresql, "unlisted", {"V2V": 100.0}, test_set="id-roulette.v2.1")
+    _call(postgresql, "coval-model", {"V2V": 100.0}, model="voice-next")
+    voice, voice_next = _model_id(postgresql, "voice"), _model_id(postgresql, "voice-next")
+
+    anonymous = await client.get(URL)
+    staff = await client.get(URL, headers=bearer(org_id=COVAL_ORG))
+    one_model = await client.get(
+        URL,
+        params={"model_id": voice, "benchmark": "id-roulette"},
+        headers=bearer(org_id=COVAL_ORG),
+    )
+
+    def listed(answer: Any) -> list[tuple[int, str, str]]:
+        return [
+            (row["model_id"], row["benchmark"], row["benchmark_version"])
+            for row in answer.json()["scores"]
+        ]
+
+    assert listed(anonymous) == [(voice, "workflow-bank", "v1")]
+    assert listed(staff) == [
+        (voice, "id-roulette", "v2.1"),
+        (voice, "workflow-bank", "v1"),
+        (voice_next, "workflow-bank", "v1"),
+    ]
+    assert listed(one_model) == [(voice, "id-roulette", "v2.1")]
