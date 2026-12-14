@@ -41,6 +41,7 @@ logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
 
 GIVE_UP_AFTER = timedelta(days=1)
 NO_METRICS = "any metric"
+ALERT_TEXT_LIMIT = 300
 
 
 class Outcome(StrEnum):
@@ -112,6 +113,27 @@ def _left(simulation: Queued, outcome: Outcome, unscored: Sequence[str] = ()) ->
         **({"unscored": list(unscored)} if unscored else {}),
         **({"failure": simulation.last_error} if simulation.last_error else {}),
     )
+
+
+def _alert_text(metric: str, calls: Sequence[Queued]) -> str:
+    """What Coval never scored, on how many calls, for which personas and models.
+
+    Slack shows ``ALERT_TEXT_LIMIT`` characters, so models that don't fit are counted.
+    """
+    personas = sorted({call.persona for call in calls})
+    models = sorted({call.model for call in calls})
+    text = f"Coval never scored {metric}. Calls: {len(calls)}. Personas: {', '.join(personas)}."
+    shown: list[str] = []
+    for model in models:
+        hidden = len(models) - len(shown) - 1
+        more = f" and {hidden} more" if hidden else ""
+        if len(f"{text} Models: {', '.join([*shown, model])}{more}") > ALERT_TEXT_LIMIT:
+            break
+        shown.append(model)
+    hidden = len(models) - len(shown)
+    if not shown:
+        return f"{text} Models: {hidden}"
+    return f"{text} Models: {', '.join(shown)}{f' and {hidden} more' if hidden else ''}"
 
 
 async def fetch_queued(
@@ -205,17 +227,12 @@ async def fetch_queued(
             for metric in unscored or [NO_METRICS]:
                 never_scored[simulation.test_set, metric].append(simulation)
     for (test_set, metric), calls in sorted(never_scored.items()):
-        personas = sorted({call.persona for call in calls})
-        models = sorted({f"{call.provider}/{call.model}" for call in calls})
         publish_coval_failure(
             alerts_topic,
             job="s2s-fetch-queue",
             failure=f"{metric} scoring",
-            error=(
-                f"Coval never scored {metric}. Calls: {len(calls)}. Personas: {', '.join(personas)}"
-            ),
+            error=_alert_text(metric, calls),
             scenario=test_set,
-            model=f"{len(models)}: {', '.join(models)}",
         )
     logger.info(
         "s2s_fetch_pass",

@@ -16,8 +16,8 @@ from structlog.testing import capture_logs
 
 from coval_bench import telemetry
 from coval_bench.config import Settings
-from coval_bench.db.s2s_store import Simulation, enqueue, mark_failed
-from coval_bench.s2s.fetch_queue import fetch_queued, metric_names
+from coval_bench.db.s2s_store import Queued, Simulation, enqueue, mark_failed
+from coval_bench.s2s.fetch_queue import ALERT_TEXT_LIMIT, _alert_text, fetch_queued, metric_names
 from tests.unit.conftest import apply_migrations, open_pool
 from tests.unit.test_telemetry import sums
 
@@ -441,9 +441,10 @@ async def test_a_metric_coval_never_scored_gets_one_alert_per_test_set(
             {
                 "job": "s2s-fetch-queue",
                 "failure": "any metric scoring",
-                "error": "Coval never scored any metric. Calls: 1. Personas: calm",
+                "error": (
+                    "Coval never scored any metric. Calls: 1. Personas: calm. Models: gpt-live"
+                ),
                 "scenario": "interruption-yield.v1",
-                "model": "1: openai/gpt-live",
             },
         ),
         (
@@ -451,9 +452,11 @@ async def test_a_metric_coval_never_scored_gets_one_alert_per_test_set(
             {
                 "job": "s2s-fetch-queue",
                 "failure": "WorkflowAdherence scoring",
-                "error": "Coval never scored WorkflowAdherence. Calls: 2. Personas: calm, noisy",
+                "error": (
+                    "Coval never scored WorkflowAdherence. Calls: 2. Personas: calm, noisy. "
+                    "Models: gpt-live, gpt-realtime-2"
+                ),
                 "scenario": "workflow-bank.v1",
-                "model": "2: openai/gpt-live, openai/gpt-realtime-2",
             },
         ),
     ]
@@ -467,3 +470,20 @@ async def test_a_metric_coval_never_scored_gets_one_alert_per_test_set(
         "sim-b": ("noisy", ["WorkflowAdherence"]),
         "sim-c": ("calm", None),
     }
+
+
+def test_an_alert_counts_the_models_that_do_not_fit() -> None:
+    calls = [
+        Queued(**_simulation(f"sim-{n}", NOW).model_dump(exclude={"model"}), model=f"model-{n:02}")
+        for n in range(40)
+    ]
+
+    text = _alert_text("WorkflowAdherence", calls)
+
+    assert len(text) <= ALERT_TEXT_LIMIT
+    assert text.startswith(
+        "Coval never scored WorkflowAdherence. Calls: 40. Personas: calm. Models: model-00, "
+    )
+    shown = text.count("model-")
+    assert 0 < shown < 40
+    assert text.endswith(f" and {40 - shown} more")
