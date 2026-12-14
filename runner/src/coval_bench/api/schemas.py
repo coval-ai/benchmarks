@@ -931,6 +931,36 @@ class S2SResultsResponse(BaseModel):
     results: list[S2SResultOut]
 
 
+class S2SScoreOut(BaseModel):
+    """One model's scores on one metric of a benchmark, over the calls in a time range.
+    ``condition`` is set only on a per-condition row."""
+
+    model_id: int
+    provider: str
+    model: str
+    benchmark: str
+    benchmark_version: str
+    condition: str | None
+    metric: str
+    unit: str
+    mean: float
+    stddev: float | None = Field(description="Null when there is one call.")
+    min: float
+    p25: float
+    p50: float
+    p75: float
+    p90: float
+    p95: float
+    max: float
+    sample_count: int
+
+
+class S2SScoresResponse(BaseModel):
+    """Response schema for GET /v3/s2s/scores."""
+
+    scores: list[S2SScoreOut]
+
+
 class ErrorResponse(BaseModel):
     """The body of every ``/v3`` error."""
 
