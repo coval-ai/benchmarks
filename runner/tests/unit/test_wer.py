@@ -167,7 +167,7 @@ def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("415-555-0192", "415 555 0192"),
+        ("415-555-0192", "4155550192"),
         ("account 0042", "account 0042"),
         ("S-I-O-B-H-A-N", "s i o b h a n"),
         ("the e o b and the p o s", "the e o b and the p o s"),
@@ -187,7 +187,7 @@ def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:
 @pytest.mark.parametrize(
     ("ref", "hyp", "expected_wer"),
     [
-        ("call 415-555-0192", "call 415-555-192", 0.25),
+        ("code 0192", "code 192", 0.5),
         ("account 0042", "account 42", 0.5),
         ("account zero zero four two", "account 0042", 0.0),
         ("S-I-O-B-H-A-N", "S-I-0-B-H-A-N", 1 / 7),
@@ -196,6 +196,29 @@ def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:
 )
 def test_leading_zeros_and_letter_o_are_scored(ref: str, hyp: str, expected_wer: float) -> None:
     assert compute_wer(ref, hyp).wer == pytest.approx(expected_wer)
+
+
+@pytest.mark.parametrize(
+    ("ref", "hyp"),
+    [
+        ("call 415-555-0192", "call four one five five five five zero one nine two"),
+        ("call (714) 555-6789", "call seven one four five five five six seven eight nine"),
+        ("ACH trace 009-7716", "ACH trace zero zero nine seven seven one six"),
+        ("123 Main St", "123 Main Street"),
+        ("42 Oak Dr.", "42 Oak Drive"),
+        ("5th Ave", "fifth avenue"),
+        ("a 5 mm bolt", "a five millimeter bolt"),
+        ("seeing Dr. Martinez", "seeing doctor Martinez"),
+        ("in St. Peter's Square", "in Saint Peter's Square"),
+        ("protection of, mm, like", "protection of like"),
+    ],
+)
+def test_phone_numbers_streets_and_millimeters_score_zero(ref: str, hyp: str) -> None:
+    assert compute_wer(ref, hyp).wer == 0.0
+
+
+def test_ranges_are_not_phone_numbers() -> None:
+    assert normalize_text("24-48 hours") == "24 48 hours"
 
 
 def test_adjacent_numbers_stay_separate() -> None:

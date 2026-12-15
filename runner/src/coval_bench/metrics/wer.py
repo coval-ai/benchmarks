@@ -107,6 +107,11 @@ _VARIANTS = {
     "story book": "storybook",
     "fire fighting": "firefighting",
     "tie break": "tiebreak",
+    "ave": "avenue",
+    "rd": "road",
+    "blvd": "boulevard",
+    "millimeters": "mm",
+    "millimeter": "mm",
 }
 _VARIANT = re.compile(r"\b(?:" + "|".join(map(re.escape, _VARIANTS)) + r")\b")
 
@@ -119,6 +124,20 @@ _NUMBER_BEFORE = re.compile(rf"(?<![\w']){_NUMBER}[\s.,-]*$", re.IGNORECASE)
 _NUMBER_AFTER = re.compile(rf"[\s.,-]*{_NUMBER}(?![\w'])", re.IGNORECASE)
 _KEPT = re.compile(r"qqkept([a-k]+)qq")
 _KEPT_CODE = "abcdefghijk"
+
+# Spoken digits come out of the whisper normalizer as one number, so a written phone
+# number is joined to match.
+_PHONE = re.compile(
+    r"(?<![\d.,-])(?:\(\d{3}\)\s*|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d|[.,-]\d)"
+    r"|(?<![\d.,-])\d{3}[-.]\d{4}(?!\d|[.,-]\d)"
+)
+# The whisper normalizer reads "st" and "dr" as titles; after a street name they're streets.
+_ST_DR = re.compile(r"\b(st|dr)\b\.?", re.IGNORECASE)
+_STREET_NAME_BEFORE = re.compile(r"(?:\b[A-Z][\w']*|\b\d+\w*)\s+$")
+_NAME_AFTER = re.compile(r"\s*[A-Z]")
+_STREET = {"st": "street", "dr": "drive"}
+# ... and deletes "mm" as a filler, which after a number is millimeters.
+_MILLIMETERS = re.compile(r"(?<=\d)\s*mm\b", re.IGNORECASE)
 
 
 def _join_initialism(match: re.Match[str]) -> str:
@@ -142,6 +161,15 @@ def _keep_letter_o(match: re.Match[str]) -> str:
     return _kept("o")
 
 
+def _street(match: re.Match[str]) -> str:
+    text = match.string
+    if _STREET_NAME_BEFORE.search(text, 0, match.start()) and not _NAME_AFTER.match(
+        text, match.end()
+    ):
+        return _STREET[match.group(1).lower()]
+    return match.group(0)
+
+
 def _restore_kept(match: re.Match[str]) -> str:
     return "".join("0123456789o"[_KEPT_CODE.index(c)] for c in match.group(1))
 
@@ -149,6 +177,9 @@ def _restore_kept(match: re.Match[str]) -> str:
 def normalize_text(text: str) -> str:
     """Canonical normalization: ``EnglishTextNormalizer`` plus our cleanup rules."""
     text = text.replace("’", "'")
+    text = _PHONE.sub(lambda match: re.sub(r"\D", "", match.group(0)), text)
+    text = _ST_DR.sub(_street, text)
+    text = _MILLIMETERS.sub(" millimeters", text)
     text = _LONE_O.sub(_keep_letter_o, text)
     text = _LEADING_ZERO.sub(lambda match: _kept(match.group(0)), text)
     text = _PARENTHESES.sub(" ", text)

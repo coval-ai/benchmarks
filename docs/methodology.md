@@ -167,11 +167,17 @@ its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
 - A lone `O` reads as zero only when a number is next to it (`oh five`,
   `O 1 9 2`). Otherwise it stays a letter, so a spelled `S-I-O-B-H-A-N` keeps
   its O.
+- A written phone number (`415-555-0192`, `(714) 555-6789`, `555-0192`) is
+  joined into one number, which is what the spoken digits turn into.
+- `St` and `Dr` after a street name (`Main St`, `123 Oak Dr`) read as `street`
+  and `drive`. Before a name (`St. Louis`, `Dr. Smith`) they stay `saint` and
+  `doctor`.
+- `mm` after a number means millimeters and is kept. Elsewhere it's a filler
+  and dropped.
 - A small table of equivalent spellings (`ok` and `okay`, `team work` and
-  `teamwork`) is applied last.
+  `teamwork`, `ave` and `avenue`) is applied last.
 
-The leading-zero and letter-O rules make our WER differ from plain Whisper WER
-on those tokens.
+These rules make our WER differ from plain Whisper WER on those tokens.
 
 The normalization has a version, `wer.NORM_VERSION`, currently `"6"`. We bump
 it whenever the behaviour changes. It's stored with every score and the API
