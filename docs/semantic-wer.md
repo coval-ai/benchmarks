@@ -74,7 +74,12 @@ or dropped polarity token; identifier units are binary and cannot be
 componentized. Identifiers use symbol-preserving canonicalization for spoken
 letter names and spoken or literal dashes and stars, then require an exact
 match to the canonical value, reviewed reference text, or an explicit reviewed
-accepted form. General synonym matching and embedding similarity are not used.
+accepted form. Written digits and single letters in an identifier are kept as
+written, so `0192` keeps its leading zero and a spelled `O` stays a letter;
+spoken numbers (`zero one nine two`, `eighty-four`) become digits. An
+identifier unit with `dash_optional: true` ignores dashes when matching, for
+values such as phone numbers and read-aloud codes where the dash is often not
+spoken. General synonym matching and embedding similarity are not used.
 
 `SemanticWERResult.normalized_value_rows()` emits one observation's values;
 `SemanticWERAggregate.normalized_value_rows()` emits the same keys after raw
@@ -103,5 +108,15 @@ Library availability is not metric activation. This draft does not register a
 Metric enum, runner job, scheduler, database writer or migration,
 API route, dashboard display, or Terraform resource. No production benchmark
 uses Semantic WER until those paths are separately reviewed and enabled.
+
+## Scripted-lines annotations
+
+`runner/src/coval_bench/datasets/semantic/scripted-lines-v1.json` annotates
+seven invented scripted lines that stress numbers, spelled names, addresses,
+money, negation and an alphanumeric code. `runner/scripts/score_semantic_wer.py`
+scores a CSV of transcripts (`sample_id`, `hypothesis`, plus any grouping
+columns) against these or other annotations. It writes per-row scores, with
+each wrong unit and what the transcript had, and an optional pooled summary
+per group, with plain WER next to the semantic score.
 
 Examples and tests use invented text and identifiers.

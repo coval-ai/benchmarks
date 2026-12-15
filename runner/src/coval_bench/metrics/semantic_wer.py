@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from coval_bench.metrics.wer import NORM_VERSION, WERResult, compute_wer, normalize_text
 
-SEMANTIC_WER_VERSION: Literal["0.1-draft"] = "0.1-draft"
+SEMANTIC_WER_VERSION: Literal["0.2-draft"] = "0.2-draft"
 
 SemanticLevel = Literal[1, 2, 3]
 SemanticUnitKind = Literal[
@@ -40,6 +40,12 @@ LEVEL_WEIGHTS: dict[SemanticLevel, int] = {1: 0, 2: 1, 3: 3}
 _POLARITY_TOKENS = frozenset({"not", "no", "never", "without", "except"})
 _IDENTIFIER_DASH_MARKER = "covaliddashmarker"
 _IDENTIFIER_STAR_MARKER = "covalidstarmarker"
+# "eighty-four" is one spoken number, not an identifier dash.
+_HYPHENATED_NUMBER_WORD = re.compile(
+    r"\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-"
+    r"(one|two|three|four|five|six|seven|eight|nine)\b",
+    re.IGNORECASE,
+)
 _IDENTIFIER_LETTER_NAMES = {
     "are": "r",
     "bee": "b",
@@ -85,11 +91,14 @@ class SemanticUnit(BaseModel):
     level: SemanticLevel
     accepted_forms: tuple[str, ...] = ()
     components: tuple[SemanticComponent, ...] = ()
+    dash_optional: bool = False
 
     @model_validator(mode="after")
     def _end_follows_start(self) -> SemanticUnit:
         if self.end_char <= self.start_char:
             raise ValueError("end_char must be greater than start_char")
+        if self.dash_optional and self.kind != "identifier":
+            raise ValueError("dash_optional applies only to identifier units")
         if self.canonical_value is None:
             raise ValueError("canonical_value must not be null")
         if any(not form.strip() for form in self.accepted_forms):
@@ -150,7 +159,7 @@ class SemanticWERResult(BaseModel):
     surface_units: int
     unit_scores: list[SemanticUnitScore]
     wer: WERResult
-    semantic_wer_version: Literal["0.1-draft"] = SEMANTIC_WER_VERSION
+    semantic_wer_version: Literal["0.2-draft"] = SEMANTIC_WER_VERSION
     norm_version: Literal["5"] = NORM_VERSION
 
     def normalized_value_rows(self) -> list[SemanticValueRow]:
@@ -174,7 +183,7 @@ class SemanticValueRow(BaseModel):
     """Platform-neutral normalized value emitted by the library scorer."""
 
     metric: Literal["SemanticWER"] = "SemanticWER"
-    metric_version: Literal["0.1-draft"] = SEMANTIC_WER_VERSION
+    metric_version: Literal["0.2-draft"] = SEMANTIC_WER_VERSION
     value_key: str = Field(min_length=1)
     unit: Literal["percent", "weight", "count"]
     value: float
@@ -241,7 +250,7 @@ class SemanticWERAggregate(BaseModel):
     semantic_successes: int
     utterances: int
     outcome_counts_by_kind: dict[str, dict[str, int]]
-    semantic_wer_version: Literal["0.1-draft"] = SEMANTIC_WER_VERSION
+    semantic_wer_version: Literal["0.2-draft"] = SEMANTIC_WER_VERSION
     norm_version: Literal["5"] = NORM_VERSION
 
     def normalized_value_rows(self) -> list[SemanticValueRow]:
@@ -301,10 +310,10 @@ class SemanticAnnotationSet(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal["0.1-draft"]
+    schema_version: Literal["0.2-draft"]
     dataset_id: str = Field(min_length=1)
     dataset_identity: str = Field(min_length=1)
-    normalizer_version: Literal["2"]
+    normalizer_version: Literal["5"]
     samples: list[SemanticSampleAnnotation] = Field(min_length=1)
 
     @model_validator(mode="after")
@@ -394,7 +403,8 @@ def _aligned_hypothesis_candidates(
 
 def canonicalize_identifier_text(text: str) -> str:
     """Canonicalize common ASR renderings while preserving ID symbols."""
-    prepared = text.replace("-", f" {_IDENTIFIER_DASH_MARKER} ")
+    prepared = _HYPHENATED_NUMBER_WORD.sub(r"\1 \2", text)
+    prepared = prepared.replace("-", f" {_IDENTIFIER_DASH_MARKER} ")
     prepared = prepared.replace("*", f" {_IDENTIFIER_STAR_MARKER} ")
     prepared = re.sub(
         r"\b(?:dash|hyphen)\b",
@@ -411,7 +421,22 @@ def canonicalize_identifier_text(text: str) -> str:
     for spoken, letter in _IDENTIFIER_LETTER_NAMES.items():
         prepared = re.sub(rf"\b{spoken}\b", letter, prepared, flags=re.IGNORECASE)
 
-    normalized = normalize_text(prepared)
+    # Written digits and single letters are kept as written: the WER normalizer
+    # drops leading zeros ("0192") and reads a lone "O" as zero.
+    pieces: list[str] = []
+    spoken_words: list[str] = []
+    for token in prepared.split():
+        literal = re.sub(r"[^A-Za-z0-9]", "", token)
+        if any(char.isdigit() for char in literal) or len(literal) == 1:
+            pieces.append(normalize_text(" ".join(spoken_words)))
+            spoken_words = []
+            pieces.append(literal.lower())
+        else:
+            spoken_words.append(token)
+    pieces.append(normalize_text(" ".join(spoken_words)))
+    normalized = " ".join(
+        "1" if word == "one" else word for piece in pieces for word in piece.split()
+    )
     normalized = normalized.replace(_IDENTIFIER_DASH_MARKER, "-")
     normalized = normalized.replace(_IDENTIFIER_STAR_MARKER, "*")
     return re.sub(r"[^a-z0-9*-]", "", normalized).upper()
@@ -569,9 +594,13 @@ def _score_unit(
         canonical_target = canonicalize_identifier_text(unit.canonical_value)
         if not canonical_target:
             raise ValueError(f"identifier unit {unit.id!r} requires a non-empty canonical_value")
+
+        def match_key(text: str) -> str:
+            canonical = canonicalize_identifier_text(text)
+            return canonical.replace("-", "") if unit.dash_optional else canonical
+
         allowed_targets = {
-            canonicalize_identifier_text(form)
-            for form in (unit.canonical_value, unit.text, *unit.accepted_forms)
+            match_key(form) for form in (unit.canonical_value, unit.text, *unit.accepted_forms)
         }
         allowed_targets.discard("")
         reference_start, reference_end = _normalized_reference_span(reference, unit)
@@ -587,7 +616,7 @@ def _score_unit(
             (
                 candidate
                 for candidate in expanded_candidates
-                if canonicalize_identifier_text(candidate) in allowed_targets
+                if match_key(candidate) in allowed_targets
             ),
             None,
         )
@@ -601,7 +630,7 @@ def _score_unit(
                     extras.extend(candidate_tokens[len(base_tokens) :])
                 elif candidate_tokens[-len(base_tokens) :] == base_tokens:
                     extras.extend(candidate_tokens[: -len(base_tokens)])
-            if canonicalize_identifier_text(base) in allowed_targets and not any(
+            if match_key(base) in allowed_targets and not any(
                 any(char.isdigit() for char in canonicalize_identifier_text(token))
                 or "-" in canonicalize_identifier_text(token)
                 or "*" in canonicalize_identifier_text(token)
@@ -672,7 +701,7 @@ def compute_semantic_wer(
 ) -> SemanticWERResult:
     """Preview or test reference units against a hypothesis deterministically.
 
-    Version ``0.1-draft`` does not score insertions as independent semantic
+    Version ``0.2-draft`` does not score insertions as independent semantic
     units because no reference span can type or weight them without another
     semantic inference step. Alignment can still absorb an adjacent insertion
     into a reviewed unit and penalize that unit.
