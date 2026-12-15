@@ -35,6 +35,7 @@ _MAP = {
         },
         "v2": {"system_prompt_uri": "gs://b/prompt.txt", "tools_uri": "gs://b/tools.json"},
         "v3": {"agents": {"acme/holder": {"provider": "acme", "registry_model": "holder"}}},
+        "v4": {"system_prompt_uri": "gs://b/prompt.txt"},
     }
 }
 
@@ -66,6 +67,12 @@ def test_a_plan_knows_a_test_set_with_its_own_prompt_file() -> None:
     assert plan is not None
     assert plan.has_prompt_file
     assert plan.prompt_holder is None
+
+
+def test_a_prompt_file_needs_no_tools() -> None:
+    plan = run_plan(_MAP, "desk.v4")
+    assert plan is not None
+    assert plan.has_prompt_file
 
 
 def test_a_test_sets_only_agent_holds_its_prompt() -> None:
