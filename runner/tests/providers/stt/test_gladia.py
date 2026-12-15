@@ -299,10 +299,10 @@ async def test_solaria_3_uses_connect_host_and_key(audio_pcm_bytes: bytes) -> No
     assert result.error is None
     assert result.complete_transcript == "hello world how are you"
     post = client.post.await_args
-    assert post.args[0] == "https://eu.api.gladia.io/v2/live"
+    assert post.args[0] == "https://us.api.gladia.io/v2/live"
     assert post.kwargs["headers"] == {"x-gladia-key": "connect-key"}
     assert post.kwargs["json"]["model"] == "solaria-3-fast"
-    assert client.get.await_args.args[0] == "https://eu.api.gladia.io/v2/live/test-session"
+    assert client.get.await_args.args[0] == "https://us.api.gladia.io/v2/live/test-session"
 
 
 @pytest.mark.asyncio

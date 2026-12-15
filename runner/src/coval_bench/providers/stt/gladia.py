@@ -24,7 +24,7 @@ from coval_bench.providers.base import TranscriptionResult
 from coval_bench.providers.stt._streaming import Transcription, WebSocketSTTProvider
 
 _CLOUD_URL = "https://api.gladia.io"
-_CONNECT_URL = "https://eu.api.gladia.io"
+_CONNECT_URL = "https://us.api.gladia.io"
 _ENDPOINTING_S = 0.05  # Gladia's accepted floor
 _INIT_TIMEOUT_S = 10.0
 _LOOKUP_ATTEMPTS = 3
