@@ -171,7 +171,7 @@ def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
         ("account 0042", "account 0042"),
         ("S-I-O-B-H-A-N", "s i o b h a n"),
         ("the e o b and the p o s", "the e o b and the p o s"),
-        ("O 1 9 2", "0 one 9 2"),
+        ("O 1 9 2", "0192"),
         ("oh five", "05"),
         ("double o seven", "007"),
         ("08:00 AM", "8 am"),
@@ -217,8 +217,22 @@ def test_phone_numbers_streets_and_millimeters_score_zero(ref: str, hyp: str) ->
     assert compute_wer(ref, hyp).wer == 0.0
 
 
-def test_ranges_are_not_phone_numbers() -> None:
-    assert normalize_text("24-48 hours") == "24 48 hours"
+@pytest.mark.parametrize("text", ["4 O 5", "4 0 5", "four oh five", "405", "4, oh, 5"])
+def test_digit_runs_match_however_written(text: str) -> None:
+    assert normalize_text(text) == "405"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("24-48 hours", "24 48 hours"),
+        ("2-3 weeks", "2 3 weeks"),
+        ("1,000 people", "1000 people"),
+        ("5 30 pm", "5 30 pm"),
+    ],
+)
+def test_ranges_and_grouped_numbers_stay_apart(text: str, expected: str) -> None:
+    assert normalize_text(text) == expected
 
 
 def test_adjacent_numbers_stay_separate() -> None:

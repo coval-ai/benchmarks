@@ -169,6 +169,8 @@ its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
   its O.
 - A written phone number (`415-555-0192`, `(714) 555-6789`, `555-0192`) is
   joined into one number, which is what the spoken digits turn into.
+- Single digits written apart are joined the same way, so `4 0 5`, `4 O 5`,
+  `four oh five` and `405` all match.
 - `St` and `Dr` after a street name (`Main St`, `123 Oak Dr`) read as `street`
   and `drive`. Before a name (`St. Louis`, `Dr. Smith`) they stay `saint` and
   `doctor`.

@@ -131,6 +131,10 @@ _PHONE = re.compile(
     r"(?<![\d.,-])(?:\(\d{3}\)\s*|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d|[.,-]\d)"
     r"|(?<![\d.,-])\d{3}[-.]\d{4}(?!\d|[.,-]\d)"
 )
+# ... and so are single digits written apart ("4 0 5", "4 O 5", "4, oh, 5").
+_DIGIT = r"(?:[0-9]|o|oh)"
+_DIGIT_RUN = re.compile(rf"(?<![\w.,'-]){_DIGIT}(?:,?\s+{_DIGIT})+(?![\w'-]|[.,]\d)", re.IGNORECASE)
+_DIGIT_RUN_GAP = re.compile(r",?\s+")
 # The whisper normalizer reads "st" and "dr" as titles; after a street name they're streets.
 _ST_DR = re.compile(r"\b(st|dr)\b\.?", re.IGNORECASE)
 _STREET_NAME_BEFORE = re.compile(r"(?:\b[A-Z][\w']*|\b\d+\w*)\s+$")
@@ -161,6 +165,13 @@ def _keep_letter_o(match: re.Match[str]) -> str:
     return _kept("o")
 
 
+def _join_digits(match: re.Match[str]) -> str:
+    digits = _DIGIT_RUN_GAP.split(match.group(0))
+    if not any(digit.isdigit() for digit in digits):
+        return match.group(0)
+    return "".join(digit if digit.isdigit() else "0" for digit in digits)
+
+
 def _street(match: re.Match[str]) -> str:
     text = match.string
     if _STREET_NAME_BEFORE.search(text, 0, match.start()) and not _NAME_AFTER.match(
@@ -178,6 +189,7 @@ def normalize_text(text: str) -> str:
     """Canonical normalization: ``EnglishTextNormalizer`` plus our cleanup rules."""
     text = text.replace("’", "'")
     text = _PHONE.sub(lambda match: re.sub(r"\D", "", match.group(0)), text)
+    text = _DIGIT_RUN.sub(_join_digits, text)
     text = _ST_DR.sub(_street, text)
     text = _MILLIMETERS.sub(" millimeters", text)
     text = _LONE_O.sub(_keep_letter_o, text)
