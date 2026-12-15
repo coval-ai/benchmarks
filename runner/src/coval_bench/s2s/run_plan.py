@@ -20,7 +20,6 @@ class _TestSet(BaseModel, frozen=True):
     personas: dict[str, object] = {}
     metric_ids: dict[str, object] = {}
     system_prompt_uri: str | None = None
-    tools_uri: str | None = None
 
 
 @dataclass(frozen=True)
@@ -64,5 +63,5 @@ def run_plan(raw: object, test_set: str) -> RunPlan | None:
         },
         personas=tuple(parsed.personas),
         metrics=tuple(parsed.metric_ids),
-        has_prompt_file=bool(parsed.system_prompt_uri and parsed.tools_uri),
+        has_prompt_file=bool(parsed.system_prompt_uri),
     )
