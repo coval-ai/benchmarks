@@ -84,7 +84,6 @@
       "service": "benchmarks.runner",
       "suite": "benchmarks.runner.ci",
       "changedFiles": [
-        "runner/pytest.ini",
         "runner/tests/conftest.py"
       ],
       "all": true
