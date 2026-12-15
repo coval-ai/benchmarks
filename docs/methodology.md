@@ -160,10 +160,20 @@ its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
 - Initialisms lose their periods, so `U.S.` and `US` match.
 - Clock times normalize the way you'd say them (`9:40` and `nine forty`).
 - Digits followed by a spelled-out number stay two numbers.
+- Leading zeros stay (`0042` isn't `42`), except on a clock-time hour, so
+  `08:00` and `8:00` match. Whisper's normalizer drops them on written digits
+  but keeps them on spoken ones (`zero zero four two`), so the two forms used
+  not to match.
+- A lone `O` reads as zero only when a number is next to it (`oh five`,
+  `O 1 9 2`). Otherwise it stays a letter, so a spelled `S-I-O-B-H-A-N` keeps
+  its O.
 - A small table of equivalent spellings (`ok` and `okay`, `team work` and
   `teamwork`) is applied last.
 
-The normalization has a version, `wer.NORM_VERSION`, currently `"5"`. We bump
+The leading-zero and letter-O rules make our WER differ from plain Whisper WER
+on those tokens.
+
+The normalization has a version, `wer.NORM_VERSION`, currently `"6"`. We bump
 it whenever the behaviour changes. It's stored with every score and the API
 returns it as `metric_version`. After a bump, the next scheduled sweep run
 scores the transcripts we already have again, so no model stays on the old
@@ -194,7 +204,7 @@ end-of-speech detection.
 
 Edit distance comes from `jiwer` and normalization comes from
 `whisper-normalizer`. Both are pinned in `runner/uv.lock`, currently `jiwer`
-4.0.0 and `whisper-normalizer` 0.1.12.
+4.0.0 and `whisper-normalizer` 1.0.1.
 
 ## Running it yourself
 

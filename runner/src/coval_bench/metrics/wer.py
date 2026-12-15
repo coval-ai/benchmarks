@@ -20,7 +20,7 @@ from whisper_normalizer.english import EnglishTextNormalizer
 # Bumped on any behavioural change to normalization; surfaced on ``WERResult``
 # so a result row can be attributed to the revision that produced it.
 # Documented in ``docs/methodology.md`` and ADR-021.
-NORM_VERSION: Literal["5"] = "5"
+NORM_VERSION: Literal["6"] = "6"
 
 # ---------------------------------------------------------------------------
 # Public data models
@@ -36,7 +36,7 @@ class WERResult(BaseModel):
     deletions: int
     insertions: int
     reference_words: int
-    norm_version: Literal["5"] = NORM_VERSION
+    norm_version: Literal["6"] = NORM_VERSION
 
     @property
     def error_counts(self) -> dict[str, int]:
@@ -110,6 +110,16 @@ _VARIANTS = {
 }
 _VARIANT = re.compile(r"\b(?:" + "|".join(map(re.escape, _VARIANTS)) + r")\b")
 
+# The whisper normalizer drops leading zeros ("0042" -> "42") and reads any lone "o" as
+# zero, so we hide those tokens from it as placeholder words and put them back after.
+_LEADING_ZERO = re.compile(r"(?<![\d.,:])0\d+(?!\d|[.,:]\d)")
+_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?![\w']|\.\w)", re.IGNORECASE)
+_NUMBER = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|oh|o)"
+_NUMBER_BEFORE = re.compile(rf"(?<![\w']){_NUMBER}[\s.,-]*$", re.IGNORECASE)
+_NUMBER_AFTER = re.compile(rf"[\s.,-]*{_NUMBER}(?![\w'])", re.IGNORECASE)
+_KEPT = re.compile(r"qqkept([a-k]+)qq")
+_KEPT_CODE = "abcdefghijk"
+
 
 def _join_initialism(match: re.Match[str]) -> str:
     letters = match.group(0).replace(".", "")
@@ -121,9 +131,26 @@ def _join_clock_time(match: re.Match[str]) -> str:
     return hour if minute == "00" else hour + minute
 
 
+def _kept(token: str) -> str:
+    return " qqkept" + "".join(_KEPT_CODE["0123456789o".index(c)] for c in token) + "qq "
+
+
+def _keep_letter_o(match: re.Match[str]) -> str:
+    text = match.string
+    if _NUMBER_BEFORE.search(text, 0, match.start()) or _NUMBER_AFTER.match(text, match.end()):
+        return match.group(0)
+    return _kept("o")
+
+
+def _restore_kept(match: re.Match[str]) -> str:
+    return "".join("0123456789o"[_KEPT_CODE.index(c)] for c in match.group(1))
+
+
 def normalize_text(text: str) -> str:
     """Canonical normalization: ``EnglishTextNormalizer`` plus our cleanup rules."""
     text = text.replace("’", "'")
+    text = _LONE_O.sub(_keep_letter_o, text)
+    text = _LEADING_ZERO.sub(lambda match: _kept(match.group(0)), text)
     text = _PARENTHESES.sub(" ", text)
     text = _ELLIPSIS.sub(" ", text)
     text = _INITIALISM.sub(_join_initialism, text)
@@ -136,7 +163,7 @@ def normalize_text(text: str) -> str:
         for word in _normalizer(part).split()
         if any(char.isalnum() for char in word)
     ]
-    normalized = _SPLIT_MERIDIEM.sub(r" \1m", " ".join(words))
+    normalized = _KEPT.sub(_restore_kept, _SPLIT_MERIDIEM.sub(r" \1m", " ".join(words)))
     return _VARIANT.sub(lambda match: _VARIANTS[match.group(0)], normalized)
 
 

@@ -139,8 +139,8 @@ def test_wer_percentage_approx() -> None:
 
 
 def test_norm_version() -> None:
-    assert NORM_VERSION == "5"
-    assert compute_wer("hello", "hello").norm_version == "5"
+    assert NORM_VERSION == "6"
+    assert compute_wer("hello", "hello").norm_version == "6"
 
 
 @pytest.mark.parametrize(
@@ -162,6 +162,40 @@ def test_norm_version() -> None:
 )
 def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
     assert compute_wer(ref, hyp).wer == 0.0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("415-555-0192", "415 555 0192"),
+        ("account 0042", "account 0042"),
+        ("S-I-O-B-H-A-N", "s i o b h a n"),
+        ("the e o b and the p o s", "the e o b and the p o s"),
+        ("O 1 9 2", "0 one 9 2"),
+        ("oh five", "05"),
+        ("double o seven", "007"),
+        ("08:00 AM", "8 am"),
+        ("0.5 percent", "0.5%"),
+        ("O.R.D. 24589", "ord 24589"),
+        ("Assunção", "assuncao"),
+    ],
+)
+def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:
+    assert normalize_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("ref", "hyp", "expected_wer"),
+    [
+        ("call 415-555-0192", "call 415-555-192", 0.25),
+        ("account 0042", "account 42", 0.5),
+        ("account zero zero four two", "account 0042", 0.0),
+        ("S-I-O-B-H-A-N", "S-I-0-B-H-A-N", 1 / 7),
+        ("at eight am", "at 08:00 AM", 0.0),
+    ],
+)
+def test_leading_zeros_and_letter_o_are_scored(ref: str, hyp: str, expected_wer: float) -> None:
+    assert compute_wer(ref, hyp).wer == pytest.approx(expected_wer)
 
 
 def test_adjacent_numbers_stay_separate() -> None:
