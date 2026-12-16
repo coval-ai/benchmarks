@@ -187,6 +187,7 @@ def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
         ("mm I see", "i see"),
         ("one, two, and three", "one 2 and 3"),
         ("room 5 twenty", "room 5 20"),
+        ("00:15am", "0 15 am"),
     ],
 )
 def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:

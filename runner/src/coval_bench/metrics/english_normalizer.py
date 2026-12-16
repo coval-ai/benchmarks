@@ -1,5 +1,5 @@
 # Copyright 2026 The Coval Benchmarks Authors
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Apache-2.0 AND MIT
 #
 # Copied from whisper_normalizer 1.0.1 (english.py and basic.py), itself from OpenAI Whisper:
 # https://github.com/kurianbenoy/whisper_normalizer and https://github.com/openai/whisper
@@ -146,7 +146,7 @@ _DOTTED_CLOCK_TIME = re.compile(
 )
 # A leading zero next to a colon, a comma or a non-ASCII digit is not an ID ("06:30", "0２").
 _NOT_ID_ZERO = re.compile(
-    r"(?<![\d.,:])0+(?=[0-9]*[,:][0-9])|(?<=:)0+(?=[0-9])|(?<=(?<![0-9]),)0+(?=[0-9])"
+    r"(?<![\d.,:])0+(?=[0-9]*,[0-9]|[0-9]+:[0-9])|(?<=:)0+(?=[0-9])|(?<=(?<![0-9]),)0+(?=[0-9])"
     r"|(?<![\d.,:])0+(?=[^\x00-\x7f\D]|[¹²³⁰-⁹₀-₉])"
 )
 # After a number, "mm" is millimeters, not the filler Whisper deletes.
