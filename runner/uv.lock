@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [[package]]
@@ -374,7 +374,7 @@ requires-dist = [
     { name = "structlog", specifier = ">=24" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.30" },
     { name = "websockets", specifier = ">=13,<18" },
-    { name = "whisper-normalizer", specifier = ">=1.0.1" },
+    { name = "whisper-normalizer", specifier = "==1.0.1" },
 ]
 provides-extras = ["google-stt", "google-tts", "hf-parquet", "livekit"]
 
