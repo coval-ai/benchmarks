@@ -217,7 +217,7 @@ def test_phone_numbers_streets_and_millimeters_score_zero(ref: str, hyp: str) ->
     assert compute_wer(ref, hyp).wer == 0.0
 
 
-@pytest.mark.parametrize("text", ["4 O 5", "4 0 5", "four oh five", "405", "4, oh, 5"])
+@pytest.mark.parametrize("text", ["4 O 5", "4 0 5", "four oh five", "405"])
 def test_digit_runs_match_however_written(text: str) -> None:
     assert normalize_text(text) == "405"
 
@@ -229,10 +229,22 @@ def test_digit_runs_match_however_written(text: str) -> None:
         ("2-3 weeks", "2 3 weeks"),
         ("1,000 people", "1000 people"),
         ("5 30 pm", "5 30 pm"),
+        ("123.4567", "123.4567"),
+        ("account 0\uff12", "account 2"),
+        ("Thanks Dr. smith", "thanks doctor smith"),
+        ("123 main st", "123 main street"),
     ],
 )
-def test_ranges_and_grouped_numbers_stay_apart(text: str, expected: str) -> None:
+def test_normalizer_edge_cases(text: str, expected: str) -> None:
     assert normalize_text(text) == expected
+
+
+def test_listed_digits_are_not_joined() -> None:
+    assert compute_wer("sizes 1, 2, and 3", "sizes 12 and 3").wer > 0
+
+
+def test_spoken_number_before_mm() -> None:
+    assert compute_wer("five mm", "5 mm").wer == 0.0
 
 
 def test_adjacent_numbers_stay_separate() -> None:

@@ -117,7 +117,7 @@ _VARIANT = re.compile(r"\b(?:" + "|".join(map(re.escape, _VARIANTS)) + r")\b")
 
 # The whisper normalizer drops leading zeros ("0042" -> "42") and reads any lone "o" as
 # zero, so we hide those tokens from it as placeholder words and put them back after.
-_LEADING_ZERO = re.compile(r"(?<![\d.,:])0\d+(?!\d|[.,:]\d)")
+_LEADING_ZERO = re.compile(r"(?<![\d.,:])0[0-9]+(?![0-9]|[.,:][0-9])")
 _LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?![\w']|\.\w)", re.IGNORECASE)
 _NUMBER = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|oh|o)"
 _NUMBER_BEFORE = re.compile(rf"(?<![\w']){_NUMBER}[\s.,-]*$", re.IGNORECASE)
@@ -129,19 +129,23 @@ _KEPT_CODE = "abcdefghijk"
 # number is joined to match.
 _PHONE = re.compile(
     r"(?<![\d.,-])(?:\(\d{3}\)\s*|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d|[.,-]\d)"
-    r"|(?<![\d.,-])\d{3}[-.]\d{4}(?!\d|[.,-]\d)"
+    r"|(?<![\d.,-])\d{3}-\d{4}(?!\d|[.,-]\d)"
 )
 # ... and so are single digits written apart ("4 0 5", "4 O 5", "4, oh, 5").
 _DIGIT = r"(?:[0-9]|o|oh)"
-_DIGIT_RUN = re.compile(rf"(?<![\w.,'-]){_DIGIT}(?:,?\s+{_DIGIT})+(?![\w'-]|[.,]\d)", re.IGNORECASE)
-_DIGIT_RUN_GAP = re.compile(r",?\s+")
+_DIGIT_RUN = re.compile(rf"(?<![\w.,'-]){_DIGIT}(?:\s+{_DIGIT})+(?![\w'-]|[.,]\d)", re.IGNORECASE)
+_DIGIT_RUN_GAP = re.compile(r"\s+")
 # The whisper normalizer reads "st" and "dr" as titles; after a street name they're streets.
 _ST_DR = re.compile(r"\b(st|dr)\b\.?", re.IGNORECASE)
-_STREET_NAME_BEFORE = re.compile(r"(?:\b[A-Z][\w']*|\b\d+\w*)\s+$")
+# A street name is a capitalized word not starting a sentence, or follows a house number.
+_STREET_NAME_BEFORE = re.compile(r"(?:(?<=[^.!?\s]\s)[A-Z][\w']*|\b[0-9][\w']*(?:\s+[\w']+)?)\s+$")
 _NAME_AFTER = re.compile(r"\s*[A-Z]")
 _STREET = {"st": "street", "dr": "drive"}
 # ... and deletes "mm" as a filler, which after a number is millimeters.
-_MILLIMETERS = re.compile(r"(?<=\d)\s*mm\b", re.IGNORECASE)
+_MILLIMETERS = re.compile(r"\s*\bmm\b", re.IGNORECASE)
+_NUMBER_BEFORE_MM = re.compile(
+    rf"(?:[0-9]|\b(?:zero|{_SMALL_NUMBER_WORDS}|hundred|thousand|half))$", re.IGNORECASE
+)
 
 
 def _join_initialism(match: re.Match[str]) -> str:
@@ -172,6 +176,12 @@ def _join_digits(match: re.Match[str]) -> str:
     return "".join(digit if digit.isdigit() else "0" for digit in digits)
 
 
+def _millimeters(match: re.Match[str]) -> str:
+    if _NUMBER_BEFORE_MM.search(match.string, 0, match.start()):
+        return " millimeters"
+    return match.group(0)
+
+
 def _street(match: re.Match[str]) -> str:
     text = match.string
     if _STREET_NAME_BEFORE.search(text, 0, match.start()) and not _NAME_AFTER.match(
@@ -191,7 +201,7 @@ def normalize_text(text: str) -> str:
     text = _PHONE.sub(lambda match: re.sub(r"\D", "", match.group(0)), text)
     text = _DIGIT_RUN.sub(_join_digits, text)
     text = _ST_DR.sub(_street, text)
-    text = _MILLIMETERS.sub(" millimeters", text)
+    text = _MILLIMETERS.sub(_millimeters, text)
     text = _LONE_O.sub(_keep_letter_o, text)
     text = _LEADING_ZERO.sub(lambda match: _kept(match.group(0)), text)
     text = _PARENTHESES.sub(" ", text)
