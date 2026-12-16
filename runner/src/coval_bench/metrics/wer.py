@@ -15,7 +15,7 @@ from typing import Literal
 
 import jiwer
 from pydantic import BaseModel
-from whisper_normalizer.english import EnglishTextNormalizer
+from coval_bench.metrics.english_normalizer import EnglishTextNormalizer
 
 # Bumped on any behavioural change to normalization; surfaced on ``WERResult``
 # so a result row can be attributed to the revision that produced it.
