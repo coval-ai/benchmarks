@@ -76,4 +76,5 @@ PROVIDER_ENV: dict[str, str] = {
     "saidwire": "SAIDWIRE_API_KEY",
     "avartha": "AVARTHA_API_KEY",
     "deepinfra": "DEEPINFRA_API_KEY",
+    "krisp": "KRISP_API_KEY",
 }
