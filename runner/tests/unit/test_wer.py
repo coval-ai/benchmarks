@@ -97,6 +97,9 @@ _NORMALIZATION: list[tuple[str, str]] = [
     ("", ""),
     ("two fifteen pm", "215 pm"),
     ("2:15 PM", "215 pm"),
+    ("3:30pm", "330 pm"),
+    ("9:45AM", "945 am"),
+    ("3:00pm", "3 pm"),
     ("THE KING'S EARS", "the kings ears"),
     ("someone's at the door", "someone is at the door"),
     ("it’s three o’clock", "it is 3"),
@@ -187,7 +190,7 @@ def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
         ("mm I see", "i see"),
         ("one, two, and three", "one 2 and 3"),
         ("room 5 twenty", "room 5 20"),
-        ("00:15am", "0 15 am"),
+        ("00:15am", "15 am"),
     ],
 )
 def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:

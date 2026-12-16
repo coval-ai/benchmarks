@@ -140,7 +140,7 @@ _PARENTHESES = re.compile(r"[()]")
 _ELLIPSIS = re.compile(r"…|\.(?:\s*\.)+")
 _INITIALISM = re.compile(r"(?<![A-Za-z])(?:[A-Za-z]\.)+[A-Za-z]?(?![A-Za-z])")
 _OCLOCK = re.compile(r"\s*\bo'?clock\b", re.IGNORECASE)
-_CLOCK_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+_CLOCK_TIME = re.compile(r"\b(\d{1,2}):(\d{2})(?![0-9])")
 _DOTTED_CLOCK_TIME = re.compile(
     r"(?<![$£€.\d])\b(\d{1,2})\.(\d{2})(?=\s*[ap]\.?\s?m\b)", re.IGNORECASE
 )
