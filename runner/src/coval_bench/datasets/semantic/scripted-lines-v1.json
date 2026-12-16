@@ -39,7 +39,8 @@
           "level": 3,
           "accepted_forms": [
             "Tuesday 14th",
-            "Tuesday the 14"
+            "Tuesday the 14",
+            "Tuesday 14"
           ]
         },
         {
@@ -53,7 +54,8 @@
           "level": 3,
           "accepted_forms": [
             "Friday 17th",
-            "Friday the 17"
+            "Friday the 17",
+            "Friday 17"
           ]
         },
         {

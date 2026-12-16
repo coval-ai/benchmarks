@@ -62,6 +62,11 @@ def score(sample_id: str, hypothesis: str) -> dict[str, str]:
         ),
         ("l7-alphanumeric-id", "My confirmation code is K 7 Q 42 ZB."),
         ("l7-alphanumeric-id", "My confirmation code is K seven Q dash four two Z B."),
+        ("l7-alphanumeric-id", "My confirmation code is K seven Q forty two zed B."),
+        (
+            "l1-date-time",
+            "Hi, I'm calling to reschedule my appointment from Tuesday 14 to Friday 17 at 3:30 PM.",
+        ),
     ],
 )
 def test_same_meaning_in_another_form_scores_no_errors(sample_id: str, hypothesis: str) -> None:

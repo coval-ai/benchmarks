@@ -51,6 +51,8 @@ _IDENTIFIER_LETTER_NAMES = {
     "bee": "b",
     "kay": "k",
     "why": "y",
+    "zed": "z",
+    "zee": "z",
 }
 
 
