@@ -102,6 +102,7 @@ def instruction_value(raw: object) -> tuple[float | None, ResultStatus] | None:
 # write no row. A metric is ingestable once it appears here.
 VALUE_MAPPERS: dict[Metric, ValueMapper] = {
     Metric.V2V: numeric_value(1000, digits=1),
+    Metric.CORRAL_TURN_LATENCY: numeric_value(digits=1),
     Metric.INSTRUCTION_FOLLOWING: instruction_value,
     Metric.INTERRUPTION_RATE: numeric_value(),
     Metric.CALL_LENGTH: numeric_value(),
