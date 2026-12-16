@@ -22,7 +22,7 @@ kept in the artifact bucket.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
@@ -92,6 +92,7 @@ class SweepSummary:
 
 
 _PROGRESS_EVERY_S = 600.0
+_RESCORE_BATCH = 10
 _SWEEP_TTS_TIMEOUT_S = 120
 
 
@@ -138,21 +139,24 @@ def _items(kind: Kind, entry: RegisteredModel, manifest: Manifest) -> list[_Item
     ]
 
 
-def _wer_counts(reference: str, transcript: str) -> tuple[int, int]:
+Scorer = Callable[[str, str], Awaitable[tuple[float, int]]]
+
+
+async def _wer_counts(reference: str, transcript: str) -> tuple[float, int]:
     wer = compute_wer(reference, transcript)
     return wer.substitutions + wer.deletions + wer.insertions, wer.reference_words
 
 
-def _cer_counts(reference: str, transcript: str) -> tuple[int, int]:
+async def _cer_counts(reference: str, transcript: str) -> tuple[float, int]:
     cer = compute_cer(reference, transcript)
     return cer.errors, cer.reference_chars
 
 
-_SCORERS = {Metric.WER: _wer_counts, Metric.STT_TTS_CER: _cer_counts}
+_SCORERS: dict[Metric, Scorer] = {Metric.WER: _wer_counts, Metric.STT_TTS_CER: _cer_counts}
 
 
-def _score(metric: Metric, reference: str, transcript: str) -> Score:
-    errors, reference_units = _SCORERS[metric](reference, transcript)
+async def _score(metric: Metric, scorer: Scorer, reference: str, transcript: str) -> Score:
+    errors, reference_units = await scorer(reference, transcript)
     return Score(
         metric=metric,
         metric_version=NORM_VERSION,
@@ -169,44 +173,62 @@ def _references(kind: Kind, manifest: Manifest) -> dict[str, str]:
 
 
 async def _rescore(
-    kind: Kind, pool: Pool, manifests: Mapping[str, Manifest], metrics: list[Metric]
+    kind: Kind,
+    pool: Pool,
+    manifests: Mapping[str, Manifest],
+    scorers: Mapping[Metric, Scorer],
+    deadline: float,
 ) -> None:
-    """Score each of *metrics* on the stored transcripts that lack it at this ``NORM_VERSION``.
+    """Score each metric on the stored transcripts that lack it at this ``NORM_VERSION``.
 
-    Only sweeps of a model's current version are scored. The new scores of a metric are
-    stored together, next to any old ones. A transcript that fails to score, or whose
-    sample has left the manifest, is logged and left for the next run.
+    Only sweeps of a model's current version are scored. Scores are stored a few
+    transcripts at a time until *deadline*, and the rest wait for the next run, as does a
+    transcript that fails to score or whose sample has left the manifest.
     """
+    loop = asyncio.get_running_loop()
     references = {
         dataset_id: _references(kind, manifest) for dataset_id, manifest in manifests.items()
     }
-    for metric in metrics:
+
+    async def rescore(
+        metric: Metric, scorer: Scorer, row: Mapping[str, Any]
+    ) -> tuple[int, Score] | None:
+        reference = references[row["dataset_id"]].get(row["sample_id"])
+        if reference is None:
+            logger.error(
+                "sweep_result_reference_missing",
+                dataset=row["dataset_id"],
+                sample_id=row["sample_id"],
+            )
+            return None
+        try:
+            return row["result_id"], await _score(metric, scorer, reference, row["transcript"])
+        except Exception:
+            logger.exception("sweep_result_not_rescored", metric=metric, result_id=row["result_id"])
+            return None
+
+    for metric, scorer in scorers.items():
         rows = await unscored_results(
             pool,
             metric=metric,
             metric_version=NORM_VERSION,
             datasets={dataset_id: manifest.version for dataset_id, manifest in manifests.items()},
         )
-        scores = []
-        for row in rows:
-            reference = references[row["dataset_id"]].get(row["sample_id"])
-            if reference is None:
-                logger.error(
-                    "sweep_result_reference_missing",
-                    dataset=row["dataset_id"],
-                    sample_id=row["sample_id"],
+        stored = 0
+        for start in range(0, len(rows), _RESCORE_BATCH):
+            if loop.time() >= deadline:
+                logger.info(
+                    "sweep_rescore_out_of_time", kind=kind, metric=metric, left=len(rows) - start
                 )
-                continue
-            try:
-                scores.append((row["result_id"], _score(metric, reference, row["transcript"])))
-            except Exception:
-                logger.exception(
-                    "sweep_result_not_rescored", metric=metric, result_id=row["result_id"]
-                )
-        if not scores:
-            continue
-        await store_scores(pool, scores)
-        logger.info("sweep_results_rescored", kind=kind, metric=metric, results=len(scores))
+                return
+            batch = rows[start : start + _RESCORE_BATCH]
+            scored = await asyncio.gather(*(rescore(metric, scorer, row) for row in batch))
+            scores = [score for score in scored if score is not None]
+            if scores:
+                await store_scores(pool, scores)
+                stored += len(scores)
+        if stored:
+            logger.info("sweep_results_rescored", kind=kind, metric=metric, results=stored)
 
 
 async def _run_stt(
@@ -359,7 +381,7 @@ async def _work_sweep(
     deadline: float,
     summary: SweepSummary,
     progress: _Progress,
-    metrics: list[Metric],
+    scorers: Mapping[Metric, Scorer],
 ) -> bool:
     """Run a sweep's queued items until they're done or time is up. False when time ran out.
 
@@ -440,9 +462,9 @@ async def _work_sweep(
         )
         if result_id is not None and output.transcript is not None:
             scores = []
-            for metric in metrics:
+            for metric, scorer in scorers.items():
                 try:
-                    score = _score(metric, item.reference, output.transcript)
+                    score = await _score(metric, scorer, item.reference, output.transcript)
                 except Exception:
                     log.exception("sweep_item_not_scored", metric=metric)
                 else:
@@ -522,9 +544,9 @@ async def run_sweeps(
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}
         summary.models = len(models)
         collected = {m.code for m in await MetricStore(pool).metrics() if m.collected}
-        metrics = [metric for metric in _SCORERS if metric in collected]
+        scorers = {metric: scorer for metric, scorer in _SCORERS.items() if metric in collected}
         if only is None:
-            await _rescore(kind, pool, manifests, metrics)
+            await _rescore(kind, pool, manifests, scorers, deadline)
         summary.opened = await open_sweeps(
             pool,
             [
@@ -578,7 +600,7 @@ async def run_sweeps(
                             deadline=deadline,
                             summary=summary,
                             progress=progress,
-                            metrics=metrics,
+                            scorers=scorers,
                         )
                         if not in_time:
                             break
