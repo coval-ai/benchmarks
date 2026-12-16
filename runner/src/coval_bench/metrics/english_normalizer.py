@@ -97,14 +97,14 @@ _SMALL_NUMBER_WORDS = (
 # A number with a leading zero is an ID, written as it is ("0042"), and a symbol on it is dropped.
 _LEADING_ZERO = re.compile(r"(0[0-9]+)[%¢$€£]*")
 # "o" is zero only next to a number, where it becomes the zero word "oh".
-_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?![\w']|\.\w)", re.IGNORECASE)
+_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?!\w|\.\w|'clock)", re.IGNORECASE)
 _DIGIT_WORD = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|oh|o)"
 _NUMBER_BEFORE = re.compile(rf"(?<![\w']){_DIGIT_WORD}[\s.,-]*$", re.IGNORECASE)
 _NUMBER_AFTER = re.compile(rf"[\s.,-]*{_DIGIT_WORD}(?![\w'])", re.IGNORECASE)
-# An "o" or "º" touching a digit is zero ("O4", "3º"). So is an "o" beside an apostrophe
-# ("O'Connor"), only to keep NORM_VERSION 6 scores.
+# An "o" or "º" touching a digit is zero ("O4", "3º"), and so is an "o" right after an
+# apostrophe ("Nyravang'o").
 _DIGIT_O = re.compile(r"(?<=\d)[oº](?![^\W\d_])|(?<![^\W\d_])[oº](?=\d)", re.IGNORECASE)
-_APOSTROPHE_O = re.compile(r"(?<![\w'])o(?='(?!clock\b))|(?<=\w')o(?![\w'])", re.IGNORECASE)
+_APOSTROPHE_O = re.compile(r"(?<=')o(?!\w)", re.IGNORECASE)
 
 # Spoken digits come out as one number, so a written phone number is joined to match ...
 _PHONE = re.compile(

@@ -169,8 +169,7 @@ Our copy changes or adds a few rules:
   not to match.
 - A lone `O` reads as zero only when a number is next to it (`oh five`,
   `O 1 9 2`). Otherwise it stays a letter, so a spelled `S-I-O-B-H-A-N` keeps
-  its O. An `O` beside an apostrophe (`O'Connor`) still reads as zero, which
-  we keep so version 6 scores don't move.
+  its O.
 - A written phone number (`415-555-0192`, `(714) 555-6789`, `555-0192`) is
   joined into one number, which is what the spoken digits turn into.
 - Single digits written apart are joined the same way, so `4 0 5`, `4 O 5`,
