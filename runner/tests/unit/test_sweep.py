@@ -426,6 +426,31 @@ async def test_a_metric_is_scored_only_while_it_is_collected(
     assert _query(pg_conn, scores) == [("s1", "WER", 0, 2), ("s2", "WER", 0, 2)]
 
 
+async def test_a_backfill_out_of_time_is_left_for_the_next_run(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scores = """SELECT r.sample_id, s.errors, s.reference_units
+                FROM benchmarks_v2.sweep_scores s
+                JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+                WHERE s.metric = 'STT_TTS_CER'
+                ORDER BY r.sample_id"""
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"})
+        monkeypatch.setattr(sweep, "_RESCORE_BATCH", 1)
+        await _run()
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
+        pg_conn.commit()
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=0)
+        out_of_time = _query(pg_conn, scores)
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert out_of_time == []
+    assert _query(pg_conn, scores) == [("s1", 0, 11), ("s2", 0, 11)]
+
+
 async def test_a_scheduled_run_leaves_an_older_model_versions_transcripts_unscored(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -436,17 +461,24 @@ async def test_a_scheduled_run_leaves_an_older_model_versions_transcripts_unscor
         pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
         pg_conn.execute("UPDATE benchmarks_v2.models SET version = 2 WHERE provider = 'acme'")
         pg_conn.commit()
-        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=0)
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
     finally:
         await pool.close()
 
-    assert _query(pg_conn, "SELECT DISTINCT metric FROM benchmarks_v2.sweep_scores") == [("WER",)]
+    assert _query(
+        pg_conn,
+        """SELECT DISTINCT s.metric
+           FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           JOIN benchmarks_v2.sweeps w ON w.id = r.sweep_id
+           WHERE w.model_version = 1""",
+    ) == [("WER",)]
 
 
 async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def counts(reference: str, transcript: str) -> tuple[int, int]:
+    async def counts(reference: str, transcript: str) -> tuple[float, int]:
         raise ValueError("unscoreable")
 
     pool = await _pool_with_model(pg_conn)
@@ -470,7 +502,7 @@ async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
 async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def counts(reference: str, transcript: str) -> tuple[int, int]:
+    async def counts(reference: str, transcript: str) -> tuple[float, int]:
         if transcript == "hello":
             raise ValueError("unscoreable")
         return 0, 11
