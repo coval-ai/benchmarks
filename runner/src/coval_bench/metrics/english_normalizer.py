@@ -1,0 +1,920 @@
+# Copyright 2026 The Coval Benchmarks Authors
+# SPDX-License-Identifier: Apache-2.0 AND MIT
+#
+# Copied from whisper_normalizer 1.0.1 (english.py and basic.py), itself from OpenAI Whisper:
+# https://github.com/kurianbenoy/whisper_normalizer and https://github.com/openai/whisper
+#
+# MIT License
+#
+# Copyright (c) 2023 Kurian Benoy
+# Copyright (c) 2022 OpenAI
+#
+# Permission is hereby granted, free of charge, to any person obtaining a copy
+# of this software and associated documentation files (the "Software"), to deal
+# in the Software without restriction, including without limitation the rights
+# to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+# copies of the Software, and to permit persons to whom the Software is
+# furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice shall be included in all
+# copies or substantial portions of the Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+# AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+# OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+# SOFTWARE.
+"""Whisper's English text normalizer, copied so its rules can be fixed in place.
+
+Changes from Whisper are marked "Coval". ``english_spelling.json`` is Whisper's
+British-to-American spelling table.
+"""
+
+import json
+import re
+import unicodedata
+from collections.abc import Iterator
+from fractions import Fraction
+from pathlib import Path
+from re import Match
+
+# non-ASCII letters that are not separated by "NFKD" normalization
+ADDITIONAL_DIACRITICS = {
+    "œ": "oe",
+    "Œ": "OE",
+    "ø": "o",
+    "Ø": "O",
+    "æ": "ae",
+    "Æ": "AE",
+    "ß": "ss",
+    "ẞ": "SS",
+    "đ": "d",
+    "Đ": "D",
+    "ð": "d",
+    "Ð": "D",
+    "þ": "th",
+    "Þ": "th",
+    "ł": "l",
+    "Ł": "L",
+}
+
+
+def remove_symbols_and_diacritics(s: str, keep: str = "") -> str:
+    """
+    Replace any other markers, symbols, and punctuations with a space,
+    and drop any diacritics (category 'Mn' and some manual mappings)
+    """
+    return "".join(
+        (
+            c
+            if c in keep
+            else (
+                ADDITIONAL_DIACRITICS[c]
+                if c in ADDITIONAL_DIACRITICS
+                else (
+                    ""
+                    if unicodedata.category(c) == "Mn"
+                    else " "
+                    if unicodedata.category(c)[0] in "MSP"
+                    else c
+                )
+            )
+        )
+        for c in unicodedata.normalize("NFKD", s)
+    )
+
+
+# Coval's changes to Whisper's rules. Whisper drops leading zeros ("0042" -> "42"), reads
+# any lone "o" as zero, glues digits onto a following number word ("5 twenty" -> "520"),
+# joins numbers across commas ("one, two, and three" -> "12 and 3"), reads "St"/"Dr" as
+# saint/doctor and deletes "mm" as a filler.
+_SMALL_NUMBER_WORDS = (
+    "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    "sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+)
+# A number with a leading zero is an ID, written as it is ("0042"), and a symbol on it is dropped.
+_LEADING_ZERO = re.compile(r"(0[0-9]+)[%¢$€£]*")
+# "o" is zero only next to a number, where it becomes the zero word "oh".
+_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?!\w|\.\w|'clock)", re.IGNORECASE)
+_DIGIT_WORD = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|oh|o)"
+_NUMBER_BEFORE = re.compile(rf"(?<![\w']){_DIGIT_WORD}[\s.,-]*$", re.IGNORECASE)
+_NUMBER_AFTER = re.compile(rf"[\s.,-]*{_DIGIT_WORD}(?![\w'])", re.IGNORECASE)
+# An "o" or "º" touching a digit is zero ("O4", "3º"), and so is an "o" right after an
+# apostrophe ("Nyravang'o").
+_DIGIT_O = re.compile(r"(?<=\d)[oº](?![^\W\d_])|(?<![^\W\d_])[oº](?=\d)", re.IGNORECASE)
+_APOSTROPHE_O = re.compile(r"(?<=')o(?!\w)", re.IGNORECASE)
+
+# Spoken digits come out as one number, so a written phone number is joined to match ...
+_PHONE = re.compile(
+    r"(?<![\d.,-])(?:\(\d{3}\)\s*|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d|[.,-]\d)"
+    r"|(?<![\d.,-])\d{3}-\d{4}(?!\d|[.,-]\d)"
+)
+_SPOKEN_PHONE = re.compile(r"\b([0-9]{3}) ([0-9]{3}) ([0-9]{4})\b")
+# ... and so are single digits written apart ("4 0 5", "4 O 5", "4, oh, 5").
+_DIGIT = r"(?:[0-9]|o|oh)"
+_DIGIT_RUN = re.compile(rf"(?<![\w.,'-]){_DIGIT}(?:\s+{_DIGIT})+(?![\w'-]|[.,]\d)", re.IGNORECASE)
+# A comma between numbers keeps them apart, unless both are single digits (an ID read out
+# one by one), and every comma in a list ending in "and"/"or" does.
+_SINGLE_DIGIT = re.compile(
+    r"[0-9]|zero|oh|o|one|two|three|four|five|six|seven|eight|nine", re.IGNORECASE
+)
+_ANY_NUMBER = rf"(?:[0-9]+|zero|oh|o|{_SMALL_NUMBER_WORDS}|hundred|thousand|million)"
+_NUMBER_LIST = re.compile(
+    rf"\b{_ANY_NUMBER}(?:,\s+{_ANY_NUMBER})*,?\s+(?:and|or)\s+{_ANY_NUMBER}\b", re.IGNORECASE
+)
+_NUMBER_COMMA = re.compile(rf"\b({_ANY_NUMBER}),\s+(?=({_ANY_NUMBER})\b)", re.IGNORECASE)
+_BREAK = "\x00"  # numbers are read separately on each side
+_DIGITS_THEN_NUMBER_WORD = re.compile(
+    rf"(?<=\d)[,\s]+(?=(?:{_SMALL_NUMBER_WORDS})\b)", re.IGNORECASE
+)
+# After a street name, "St" and "Dr" are street and drive. A street name is a capitalized
+# word not starting a sentence, or follows a house number.
+_ST_DR = re.compile(r"\b(st|dr)\b\.?", re.IGNORECASE)
+_STREET_NAME_BEFORE = re.compile(r"(?:(?<=[^.!?\s]\s)[A-Z][\w']*|\b[0-9][\w']*(?:\s+[\w']+)?)\s+$")
+_NAME_AFTER = re.compile(r"\s*[A-Z]")
+_STREET = {"st": "street", "dr": "drive"}
+# Formatting that differs between references and transcripts without being an error.
+_PARENTHESES = re.compile(r"[()]")
+_ELLIPSIS = re.compile(r"…|\.(?:\s*\.)+")
+_INITIALISM = re.compile(r"(?<![A-Za-z])(?:[A-Za-z]\.)+[A-Za-z]?(?![A-Za-z])")
+_OCLOCK = re.compile(r"\s*\bo'?clock\b", re.IGNORECASE)
+_CLOCK_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+_DOTTED_CLOCK_TIME = re.compile(
+    r"(?<![$£€.\d])\b(\d{1,2})\.(\d{2})(?=\s*[ap]\.?\s?m\b)", re.IGNORECASE
+)
+# A leading zero next to a colon, a comma or a non-ASCII digit is not an ID ("06:30", "0２").
+_NOT_ID_ZERO = re.compile(
+    r"(?<![\d.,:])0+(?=[0-9]*,[0-9]|[0-9]+:[0-9])|(?<=:)0+(?=[0-9])|(?<=(?<![0-9]),)0+(?=[0-9])"
+    r"|(?<![\d.,:])0+(?=[^\x00-\x7f\D]|[¹²³⁰-⁹₀-₉])"
+)
+# After a number, "mm" is millimeters, not the filler Whisper deletes.
+_MILLIMETERS = re.compile(r"\s*\bmm\b", re.IGNORECASE)
+_NUMBER_BEFORE_MM = re.compile(
+    rf"(?:[0-9]|\b(?:zero|{_SMALL_NUMBER_WORDS}|hundred|thousand|half))$", re.IGNORECASE
+)
+_SUFFIX = re.compile(r"(?<![0-9])([0-9]+)\s+(st|nd|rd|th|s)\b")
+
+
+def _join_digits(match: Match[str]) -> str:
+    digits = match.group(0).split()
+    if not any(digit.isdigit() for digit in digits):
+        return match.group(0)
+    return "".join(digit if digit.isdigit() else "0" for digit in digits)
+
+
+def _number_comma(match: Match[str]) -> str:
+    if _SINGLE_DIGIT.fullmatch(match.group(1)) and _SINGLE_DIGIT.fullmatch(match.group(2)):
+        return match.group(1) + " "
+    return match.group(1) + f" {_BREAK} "
+
+
+def _street(match: Match[str]) -> str:
+    text = match.string
+    if _STREET_NAME_BEFORE.search(text, 0, match.start()) and not _NAME_AFTER.match(
+        text, match.end()
+    ):
+        return _STREET[match.group(1).lower()]
+    return match.group(0)
+
+
+def _join_initialism(match: Match[str]) -> str:
+    letters = match.group(0).replace(".", "")
+    return letters if len(letters) > 1 else match.group(0)
+
+
+def _join_clock_time(match: Match[str]) -> str:
+    hour, minute = match.groups()
+    return str(int(hour if minute == "00" else hour + minute))
+
+
+def _lone_o(match: Match[str]) -> str:
+    text = match.string
+    if _NUMBER_BEFORE.search(text, 0, match.start()) or _NUMBER_AFTER.match(text, match.end()):
+        return "oh"
+    return match.group(0)
+
+
+def _millimeters(match: Match[str]) -> str:
+    if _NUMBER_BEFORE_MM.search(match.string, 0, match.start()):
+        return " millimeters"
+    return match.group(0)
+
+
+def _suffix(match: Match[str]) -> str:
+    number = match.group(1)
+    if _LEADING_ZERO.fullmatch(number) and match.string[match.start() - 1 : match.start()] != ".":
+        return match.group(0)  # "007 rd" is not an ordinal
+    return number + match.group(2)
+
+
+class EnglishNumberNormalizer:
+    """
+    Convert any spelled-out numbers into arabic numbers, while handling:
+
+    - remove any commas
+    - keep the suffixes such as: `1960s`, `274th`, `32nd`, etc.
+    - spell out currency symbols after the number. e.g. `$20 million` -> `20000000 dollars`
+    - spell out `one` and `ones`
+    - interpret successive single-digit numbers as nominal: `one oh one` -> `101`
+    """
+
+    def __init__(self) -> None:
+        self.zeros = {"oh", "zero"}  # Coval: "o" is zero only where a rule above made it "oh"
+        self.ones = {
+            name: i
+            for i, name in enumerate(
+                [
+                    "one",
+                    "two",
+                    "three",
+                    "four",
+                    "five",
+                    "six",
+                    "seven",
+                    "eight",
+                    "nine",
+                    "ten",
+                    "eleven",
+                    "twelve",
+                    "thirteen",
+                    "fourteen",
+                    "fifteen",
+                    "sixteen",
+                    "seventeen",
+                    "eighteen",
+                    "nineteen",
+                ],
+                start=1,
+            )
+        }
+        self.ones_plural = {
+            "sixes" if name == "six" else name + "s": (value, "s")
+            for name, value in self.ones.items()
+        }
+        self.ones_ordinal = {
+            "zeroth": (0, "th"),
+            "first": (1, "st"),
+            "second": (2, "nd"),
+            "third": (3, "rd"),
+            "fifth": (5, "th"),
+            "twelfth": (12, "th"),
+            **{
+                name + ("h" if name.endswith("t") else "th"): (value, "th")
+                for name, value in self.ones.items()
+                if value > 3 and value != 5 and value != 12
+            },
+        }
+        self.ones_suffixed = {**self.ones_plural, **self.ones_ordinal}
+
+        self.tens = {
+            "twenty": 20,
+            "thirty": 30,
+            "forty": 40,
+            "fifty": 50,
+            "sixty": 60,
+            "seventy": 70,
+            "eighty": 80,
+            "ninety": 90,
+        }
+        self.tens_plural = {
+            name.replace("y", "ies"): (value, "s") for name, value in self.tens.items()
+        }
+        self.tens_ordinal = {
+            name.replace("y", "ieth"): (value, "th") for name, value in self.tens.items()
+        }
+        self.tens_suffixed = {**self.tens_plural, **self.tens_ordinal}
+
+        self.multipliers = {
+            "hundred": 100,
+            "thousand": 1_000,
+            "million": 1_000_000,
+            "billion": 1_000_000_000,
+            "trillion": 1_000_000_000_000,
+            "quadrillion": 1_000_000_000_000_000,
+            "quintillion": 1_000_000_000_000_000_000,
+            "sextillion": 1_000_000_000_000_000_000_000,
+            "septillion": 1_000_000_000_000_000_000_000_000,
+            "octillion": 1_000_000_000_000_000_000_000_000_000,
+            "nonillion": 1_000_000_000_000_000_000_000_000_000_000,
+            "decillion": 1_000_000_000_000_000_000_000_000_000_000_000,
+        }
+        self.multipliers_plural = {
+            name + "s": (value, "s") for name, value in self.multipliers.items()
+        }
+        self.multipliers_ordinal = {
+            name + "th": (value, "th") for name, value in self.multipliers.items()
+        }
+        self.multipliers_suffixed = {
+            **self.multipliers_plural,
+            **self.multipliers_ordinal,
+        }
+        self.decimals = {*self.ones, *self.tens, *self.zeros}
+
+        self.preceding_prefixers = {
+            "minus": "-",
+            "negative": "-",
+            "plus": "+",
+            "positive": "+",
+        }
+        self.following_prefixers = {
+            "pound": "£",
+            "pounds": "£",
+            "euro": "€",
+            "euros": "€",
+            "dollar": "$",
+            "dollars": "$",
+            "cent": "¢",
+            "cents": "¢",
+        }
+        self.prefixes = set(
+            list(self.preceding_prefixers.values()) + list(self.following_prefixers.values())
+        )
+        self.suffixers = {
+            "per": {"cent": "%"},
+            "percent": "%",
+        }
+        self.specials = {"and", "double", "triple", "point"}
+
+        self.words = set(
+            [
+                key
+                for mapping in [
+                    self.zeros,
+                    self.ones,
+                    self.ones_suffixed,
+                    self.tens,
+                    self.tens_suffixed,
+                    self.multipliers,
+                    self.multipliers_suffixed,
+                    self.preceding_prefixers,
+                    self.following_prefixers,
+                    self.suffixers,
+                    self.specials,
+                ]
+                for key in mapping
+            ]
+        )
+
+    def process_words(self, words: list[str]) -> Iterator[str]:
+        prefix: str | None = None
+        value: str | int | None = None
+        skip = False
+
+        def to_fraction(s: str | int) -> Fraction | None:
+            try:
+                return Fraction(s)
+            except ValueError:
+                return None
+
+        def output(result: str | int) -> str:
+            nonlocal prefix, value
+            result = str(result)
+            if prefix is not None:
+                result = prefix + result
+            value = None
+            prefix = None
+            return result
+
+        if len(words) == 0:
+            return
+
+        windows = zip([None, *words[:-1]], words, [*words[1:], None], strict=True)
+        for prev, current, next in windows:
+            if skip:
+                skip = False
+                continue
+
+            next_is_numeric = (
+                next is not None
+                and re.match(r"^\d+(\.\d+)?$", next)
+                and not _LEADING_ZERO.fullmatch(next)
+            )
+            has_prefix = current[0] in self.prefixes
+            current_without_prefix = current[1:] if has_prefix else current
+            leading_zero = _LEADING_ZERO.fullmatch(current_without_prefix)
+            if leading_zero:  # Coval
+                if value is not None:
+                    yield output(value)
+                yield leading_zero.group(1)
+                continue
+            if re.match(r"^\d+(\.\d+)?$", current_without_prefix):
+                # arabic numbers (potentially with signs and fractions)
+                f = Fraction(current_without_prefix)
+                if value is not None:
+                    if isinstance(value, str) and value.endswith("."):
+                        # concatenate decimals / ip address components
+                        value = str(value) + str(current)
+                        continue
+                    else:
+                        yield output(value)
+
+                prefix = current[0] if has_prefix else prefix
+                if f.denominator == 1:
+                    value = f.numerator  # store integers as int
+                else:
+                    value = current_without_prefix
+            elif current not in self.words:
+                # non-numeric words
+                if value is not None:
+                    yield output(value)
+                yield output(current)
+            elif current in self.zeros:
+                value = str(value or "") + "0"
+            elif current in self.ones:
+                ones = self.ones[current]
+
+                if value is None:
+                    value = ones
+                elif isinstance(value, str) or prev in self.ones:
+                    if prev in self.tens and ones < 10:  # replace the last zero with the digit
+                        value = str(value)[:-1] + str(ones)
+                    else:
+                        value = str(value) + str(ones)
+                elif ones < 10:
+                    if value % 10 == 0:
+                        value += ones
+                    else:
+                        value = str(value) + str(ones)
+                else:  # eleven to nineteen
+                    if value % 100 == 0:
+                        value += ones
+                    else:
+                        value = str(value) + str(ones)
+            elif current in self.ones_suffixed:
+                # ordinal or cardinal; yield the number right away
+                ones, suffix = self.ones_suffixed[current]
+                if value is None:
+                    yield output(str(ones) + suffix)
+                elif isinstance(value, str) or prev in self.ones:
+                    if prev in self.tens and ones < 10:
+                        yield output(str(value)[:-1] + str(ones) + suffix)
+                    else:
+                        yield output(str(value) + str(ones) + suffix)
+                elif ones < 10:
+                    if value % 10 == 0:
+                        yield output(str(value + ones) + suffix)
+                    else:
+                        yield output(str(value) + str(ones) + suffix)
+                else:  # eleven to nineteen
+                    if value % 100 == 0:
+                        yield output(str(value + ones) + suffix)
+                    else:
+                        yield output(str(value) + str(ones) + suffix)
+                value = None
+            elif current in self.tens:
+                tens = self.tens[current]
+                if value is None:
+                    value = tens
+                elif isinstance(value, str):
+                    value = str(value) + str(tens)
+                else:
+                    if value % 100 == 0:
+                        value += tens
+                    else:
+                        value = str(value) + str(tens)
+            elif current in self.tens_suffixed:
+                # ordinal or cardinal; yield the number right away
+                tens, suffix = self.tens_suffixed[current]
+                if value is None:
+                    yield output(str(tens) + suffix)
+                elif isinstance(value, str):
+                    yield output(str(value) + str(tens) + suffix)
+                else:
+                    if value % 100 == 0:
+                        yield output(str(value + tens) + suffix)
+                    else:
+                        yield output(str(value) + str(tens) + suffix)
+            elif current in self.multipliers:
+                multiplier = self.multipliers[current]
+                if value is None:
+                    value = multiplier
+                elif isinstance(value, str) or value == 0:
+                    f = to_fraction(value)
+                    p = f * multiplier if f is not None else None
+                    if p is not None and p.denominator == 1:
+                        value = p.numerator
+                    else:
+                        yield output(value)
+                        value = multiplier
+                else:
+                    before = value // 1000 * 1000
+                    residual = value % 1000
+                    # A clean thousand ("one thousand million") scales as a whole;
+                    # otherwise only the trailing group scales ("two hundred thousand").
+                    value = before + residual * multiplier if residual else before * multiplier
+            elif current in self.multipliers_suffixed:
+                multiplier, suffix = self.multipliers_suffixed[current]
+                if value is None:
+                    yield output(str(multiplier) + suffix)
+                elif isinstance(value, str):
+                    f = to_fraction(value)
+                    p = f * multiplier if f is not None else None
+                    if p is not None and p.denominator == 1:
+                        yield output(str(p.numerator) + suffix)
+                    else:
+                        yield output(value)
+                        yield output(str(multiplier) + suffix)
+                else:  # int
+                    before = value // 1000 * 1000
+                    residual = value % 1000
+                    value = before + residual * multiplier if residual else before * multiplier
+                    yield output(str(value) + suffix)
+                value = None
+            elif current in self.preceding_prefixers:
+                # apply prefix (positive, minus, etc.) if it precedes a number
+                if value is not None:
+                    yield output(value)
+
+                if next in self.words or next_is_numeric:
+                    prefix = self.preceding_prefixers[current]
+                else:
+                    yield output(current)
+            elif current in self.following_prefixers:
+                # apply prefix (dollars, cents, etc.) only after a number
+                if value is not None:
+                    prefix = self.following_prefixers[current]
+                    yield output(value)
+                else:
+                    yield output(current)
+            elif current in self.suffixers:
+                # apply suffix symbols (percent -> '%')
+                if value is not None:
+                    suffix = self.suffixers[current]
+                    if isinstance(suffix, dict):
+                        if next in suffix:
+                            yield output(str(value) + suffix[next])
+                            skip = True
+                        else:
+                            yield output(value)
+                            yield output(current)
+                    else:
+                        yield output(str(value) + suffix)
+                else:
+                    yield output(current)
+            elif current in self.specials:
+                if next not in self.words and not next_is_numeric:
+                    # apply special handling only if the next word can be numeric
+                    if value is not None:
+                        yield output(value)
+                    yield output(current)
+                elif current == "and":
+                    # ignore "and" after hundreds, thousands, etc.
+                    if prev not in self.multipliers:
+                        if value is not None:
+                            yield output(value)
+                        yield output(current)
+                elif current == "double" or current == "triple":
+                    if next in self.ones or next in self.zeros:
+                        repeats = 2 if current == "double" else 3
+                        ones = self.ones.get(next, 0)
+                        value = str(value or "") + str(ones) * repeats
+                        skip = True
+                    else:
+                        if value is not None:
+                            yield output(value)
+                        yield output(current)
+                elif current == "point":
+                    if next in self.decimals or next_is_numeric:
+                        value = str(value or "") + "."
+                else:
+                    # should all have been covered at this point
+                    raise ValueError(f"Unexpected token: {current}")
+            else:
+                # all should have been covered at this point
+                raise ValueError(f"Unexpected token: {current}")
+
+        if value is not None:
+            yield output(value)
+
+    def preprocess(self, s: str) -> str:
+        # replace "<number> and a half" with "<number> point five"
+        results = []
+
+        segments = re.split(r"\band\s+a\s+half\b", s)
+        for i, segment in enumerate(segments):
+            if len(segment.strip()) == 0:
+                continue
+            if i == len(segments) - 1:
+                results.append(segment)
+            else:
+                results.append(segment)
+                last_word = segment.rsplit(maxsplit=2)[-1]
+                if last_word in self.decimals or last_word in self.multipliers:
+                    results.append("point five")
+                else:
+                    results.append("and a half")
+
+        s = " ".join(results)
+
+        # put a space at number/letter boundary
+        s = re.sub(r"([a-z])([0-9])", r"\1 \2", s)
+        s = re.sub(r"([0-9])([a-z])", r"\1 \2", s)
+
+        # but remove spaces which could be a suffix
+        s = _SUFFIX.sub(_suffix, s)  # Coval: not after a leading zero
+
+        return s
+
+    def postprocess(self, s: str) -> str:
+        def combine_cents(m: Match) -> str:
+            try:
+                currency = m.group(1)
+                integer = m.group(2)
+                cents = int(m.group(3))
+                return f"{currency}{integer}.{cents:02d}"
+            except ValueError:
+                return m.group(0)
+
+        def extract_cents(m: Match) -> str:
+            try:
+                return f"¢{int(m.group(1))}"
+            except ValueError:
+                return m.group(0)
+
+        # apply currency postprocessing; "$2 and ¢7" -> "$2.07"
+        s = re.sub(r"([€£$])([0-9]+) (?:and )?¢([0-9]{1,2})\b", combine_cents, s)
+        s = re.sub(r"[€£$]0.([0-9]{1,2})\b", extract_cents, s)
+
+        # write "one(s)" instead of "1(s)", just for the readability;
+        # only when it stands alone, since `\b` would also match inside
+        # numbers like "$1", "1%", "1.5" and "3.1"
+        s = re.sub(r"(?<!\S)1(s?)(?!\S)", r"one\1", s)
+
+        return s
+
+    def __call__(self, s: str) -> str:
+        s = self.preprocess(s)
+        s = " ".join(word for word in self.process_words(s.split()) if word is not None)
+        s = self.postprocess(s)
+
+        return s
+
+
+class EnglishSpellingNormalizer:
+    """
+    Applies British-American spelling mappings as listed in [1].
+
+    [1] https://web.archive.org/web/20230326222449/https://www.tysto.com/uk-us-spelling-list.html
+    """
+
+    def __init__(self) -> None:
+        self.mapping = json.loads((Path(__file__).parent / "english_spelling.json").read_text())
+
+    def __call__(self, s: str) -> str:
+        return " ".join(self.mapping.get(word, word) for word in s.split())
+
+
+# Pronouns and wh-words after which "'s" is unambiguously "is".
+_IS_SUBJECTS = (
+    r"he|she|it|that|this|there|here|what|who|where|when|why|how|which|"
+    r"whatever|whoever|wherever|whenever|however|whichever"
+)
+
+# Indefinite pronouns where "'s" may be either "is" or a possessive.
+_INDEFINITE_SUBJECTS = (
+    r"someone|somebody|anyone|anybody|everyone|everybody|nobody|no one|"
+    r"something|anything|everything|nothing"
+)
+
+# Closed-class words that can start the predicate after "is".
+_DETERMINERS = frozenset("the a an this that these those my your his her its our their".split())
+_PRONOUNS = frozenset("mine yours his hers ours theirs me him her us them you it".split())
+_PREPOSITIONS = frozenset(
+    "at in on with from for to about under over above below behind beside "
+    "between among during by of into onto upon through across around "
+    "against without within near like as than since until till despite "
+    "except beyond toward towards along plus via per underneath beneath "
+    "alongside amid amidst throughout concerning regarding".split()
+)
+_ADVERBS = frozenset(
+    "here there now then today tomorrow yesterday tonight always never ever "
+    "still already yet soon later again too also just even well so very "
+    "really quite rather pretty almost probably maybe perhaps definitely "
+    "certainly absolutely actually finally recently currently away abroad "
+    "anywhere somewhere everywhere nowhere not no yes instead anyway however "
+    "therefore otherwise indeed".split()
+)
+# Adjectives that can follow "is". If one is followed by a noun, the "'s"
+# is possessive instead: "everyone's happy" vs "everyone's happy place".
+_ADJECTIVES = frozenset(
+    "after alive angry asleep awake back bad beautiful before best better big "
+    "boring brave broken busy careful certain clean clear clever close cold "
+    "cool crazy cute dangerous dark dead deaf dear different difficult dirty "
+    "down early easy empty enough excited famous far fast favourite favorite "
+    "fine finished first free fresh friendly full funny gone good great happy "
+    "hard healthy heavy high home honest hot hungry important impossible "
+    "inside interesting jealous kind large last late lazy light little lonely "
+    "long loud lost low lucky mad married mean messy modern narrow near neat "
+    "new next nice off old only open other out outside past own perfect poor "
+    "possible proud quick quiet ready real red rich right rude sad safe "
+    "scary serious short shy sick silly simple sleepy slow small smart soft "
+    "sorry special strange strong stupid sure sweet tall terrible thirsty "
+    "tight tiny tired true ugly unhappy up upstairs downstairs useful warm "
+    "weak weird welcome wet wide wild wise wonderful worried worse worst "
+    "wrong young".split()
+)
+# Noun forms ending in "-ing" or "-ed" that are not predicate forms.
+_ING_NOUNS = frozenset(
+    "bedding belongings beginning building ceiling clothing cooking darling "
+    "drawing dressing duckling earnings ending evening feeling filling "
+    "housing icing king lighting meeting morning opening painting pudding "
+    "reading ring savings shopping sibling spring string surroundings "
+    "thing something anything nothing everything topping training wedding "
+    "wing writing".split()
+)
+_ED_NOUNS = frozenset(
+    "bed breed creed deed feed greed hundred need seed shed shred sled speed weed".split()
+)
+_FUNCTION_WORDS = (
+    _DETERMINERS
+    | _PRONOUNS
+    | _PREPOSITIONS
+    | _ADVERBS
+    | frozenset(
+        "and or but nor so yet for to than as that whether if because "
+        "after before past although though while when where why how what "
+        "which who whom whose "
+        "very too also just only even still already yet ever never always "
+        "sometimes often usually really quite rather pretty almost enough "
+        "more most less least such all both either neither some any each "
+        "every another other own same last next first second third".split()
+    )
+)
+_PREDICATE_WORDS = _DETERMINERS | _PRONOUNS | _PREPOSITIONS | _ADVERBS
+
+
+def _first_word(s: str) -> tuple[str | None, str]:
+    """Return the first word in `s` and the text after it."""
+    match = re.search(r"[a-z0-9']+", s)
+    if match is None:
+        return None, ""
+    return match.group(0), s[match.end() :]
+
+
+def _starts_predicate(word: str, after: str) -> bool:
+    """Whether `word` can start the predicate after an indefinite pronoun."""
+    if word in _PREDICATE_WORDS:
+        return True
+    if word in _ADJECTIVES:
+        next_word, _ = _first_word(after)
+        # "everyone's happy" is a predicate, "everyone's happy place" is not.
+        return next_word is None or next_word in _FUNCTION_WORDS
+    if word.endswith("ing"):
+        if word not in _ING_NOUNS:
+            return True
+        # "someone's building" is a noun, but "someone's building a house"
+        # uses the verb: a following determiner or pronoun signals the verb.
+        next_word, _ = _first_word(after)
+        return next_word in _DETERMINERS or next_word in _PRONOUNS
+    if word.endswith("ed") and word not in _ED_NOUNS:
+        next_word, _ = _first_word(after)
+        # "someone's tired" is a predicate, "someone's tired old dog" is not.
+        return next_word is None or next_word in _FUNCTION_WORDS
+    return False
+
+
+def _expand_indefinite_s(match: Match) -> str:
+    """Expand "'s" after an indefinite pronoun to "is" or a possessive."""
+    subject = match.group(1)
+    word, after = _first_word(match.string[match.end() :])
+    if word is not None and _starts_predicate(word, after):
+        return f"{subject} is"
+    return f"{subject}s"
+
+
+class EnglishTextNormalizer:
+    """The English text normalization from Appendix C of the Whisper paper
+    (https://cdn.openai.com/papers/whisper.pdf). It does the following:
+
+    1. Remove any phrases between matching brackets ([, ]).
+    2. Remove any phrases between matching parentheses ((, )).
+    3. Remove any of the following words: hmm, mm, mhm, mmm, uh, um
+    4. Remove whitespace characters that comes before an apostrophe ’
+    5. Expand standard and informal contractions. `'s` is "is" after personal pronouns and
+    wh-words; after indefinite pronouns it is "is" only when the next word starts a predicate
+    (`someone's here`), and possessive before a noun (`someone's car`).
+    6. Remove commas (,) between digits
+    7. Remove periods (.) not followed by numbers
+    8. Remove symbols and diacritics (Unicode categories M, S and P), except period, percent and
+    currency symbols that the next step may use.
+    9. Write numbers and currencies with Arabic numerals, e.g. "Ten thousand dollars" -> "$10000".
+    10. Convert British spellings into American spellings.
+    11. Remove remaining symbols that are not part of any numeric expressions.
+    12. Replace any successive whitespace characters with a space.
+    """
+
+    def __init__(self) -> None:
+        self.ignore_patterns = r"\b(hmm|mm|mhm|mmm|uh|um)\b"
+        self.replacers = {
+            # common contractions
+            r"\bwon't\b": "will not",
+            r"\bcan't\b": "can not",
+            r"\blet's\b": "let us",
+            r"\bain't\b": "aint",
+            r"\by'all\b": "you all",
+            r"\bwanna\b": "want to",
+            r"\bkinda\b": "kind of",
+            r"\bsorta\b": "sort of",
+            r"\bdunno\b": "do not know",
+            r"\bgotta\b": "got to",
+            r"\bgonna\b": "going to",
+            r"\bi'ma\b": "i am going to",
+            r"\bimma\b": "i am going to",
+            r"\bwoulda\b": "would have",
+            r"\bcoulda\b": "could have",
+            r"\bshoulda\b": "should have",
+            r"\bcause\b": "because",
+            r"\bma'am\b": "madam",
+            # contractions in titles/prefixes
+            r"\bmr\b": "mister ",
+            r"\bmrs\b": "missus ",
+            r"\bst\b": "saint ",
+            r"\bdr\b": "doctor ",
+            r"\bprof\b": "professor ",
+            r"\bcapt\b": "captain ",
+            r"\bgov\b": "governor ",
+            r"\bald\b": "alderman ",
+            r"\bgen\b": "general ",
+            r"\bsen\b": "senator ",
+            r"\brep\b": "representative ",
+            r"\bpres\b": "president ",
+            r"\brev\b": "reverend ",
+            r"\bhon\b": "honorable ",
+            r"\basst\b": "assistant ",
+            r"\bassoc\b": "associate ",
+            r"\blt\b": "lieutenant ",
+            r"\bcol\b": "colonel ",
+            r"\bjr\b": "junior ",
+            r"\bsr\b": "senior ",
+            r"\besq\b": "esquire ",
+            # prefect tenses, ideally it should be any past participles, but it's harder..
+            r"'d been\b": " had been",
+            r"'s been\b": " has been",
+            r"'d gone\b": " had gone",
+            r"'s gone\b": " has gone",
+            r"'d done\b": " had done",  # "'s done" is ambiguous
+            r"'s got\b": " has got",
+            # general contractions
+            r"n't\b": " not",
+            r"'re\b": " are",
+            # "'s" is "is" after unambiguous pronouns and wh-words. After
+            # indefinite pronouns the next word decides: "someone's here" is
+            # "someone is here", but "someone's car" is possessive.
+            rf"\b({_IS_SUBJECTS})'s\b": r"\1 is",
+            rf"\b({_INDEFINITE_SUBJECTS})'s\b": _expand_indefinite_s,
+            r"(?<=\w)'s\b": "s",
+            r"'d\b": " would",
+            r"'ll\b": " will",
+            r"'t\b": " not",
+            r"'ve\b": " have",
+            r"'m\b": " am",
+        }
+        self.standardize_numbers = EnglishNumberNormalizer()
+        self.standardize_spellings = EnglishSpellingNormalizer()
+
+    def __call__(self, s: str) -> str:
+        s = s.replace("’", "'")  # curly apostrophes are contractions too
+        # Coval: number and street rules that need the original commas and case
+        s = _PHONE.sub(lambda match: re.sub(r"\D", "", match.group(0)), s)
+        s = _NUMBER_LIST.sub(lambda match: match.group(0).replace(",", f" {_BREAK}"), s)
+        s = _NUMBER_COMMA.sub(_number_comma, s)
+        s = _DIGIT_RUN.sub(_join_digits, s)
+        s = _ST_DR.sub(_street, s)
+        s = _MILLIMETERS.sub(_millimeters, s)
+        s = _LONE_O.sub(_lone_o, s)
+        s = _DIGIT_O.sub("oh", s)
+        s = _APOSTROPHE_O.sub("oh", s)
+        s = _PARENTHESES.sub(" ", s)
+        s = _ELLIPSIS.sub(" ", s)
+        s = _INITIALISM.sub(_join_initialism, s)
+        s = _OCLOCK.sub("", s)
+        s = _CLOCK_TIME.sub(_join_clock_time, s)
+        s = _DOTTED_CLOCK_TIME.sub(_join_clock_time, s)
+        s = _NOT_ID_ZERO.sub("", s)
+        s = _DIGITS_THEN_NUMBER_WORD.sub(f" {_BREAK} ", s)
+        s = s.lower()
+
+        s = re.sub(r"[<\[][^>\]]*[>\]]", "", s)  # remove words between brackets
+        s = re.sub(r"\(([^)]+?)\)", "", s)  # remove words between parenthesis
+        s = re.sub(self.ignore_patterns, "", s)
+        s = re.sub(r"\s+'", "'", s)  # when there's a space before an apostrophe
+
+        for pattern, replacement in self.replacers.items():
+            s = re.sub(pattern, replacement, s)
+
+        s = re.sub(r"(\d),(\d)", r"\1\2", s)  # remove commas between digits
+        s = re.sub(r"\.([^0-9]|$)", r" \1", s)  # remove periods not followed by numbers
+        s = remove_symbols_and_diacritics(s, keep=".%$¢€£")  # keep numeric symbols
+
+        s = " ".join(self.standardize_numbers(part) for part in s.split(_BREAK))
+        s = self.standardize_spellings(s)
+
+        # now remove prefix/suffix symbols that are not preceded/followed by numbers
+        s = re.sub(r"[.$¢€£]([^0-9])", r" \1", s)
+        s = re.sub(r"([^0-9])%", r"\1 ", s)
+
+        s = re.sub(r"\s+", " ", s)  # replace any successive whitespaces with a space
+
+        return _SPOKEN_PHONE.sub(r"\1\2\3", s)

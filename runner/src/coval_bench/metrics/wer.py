@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Word Error Rate computation.
 
-Text normalization is delegated to ``whisper_normalizer``'s
-``EnglishTextNormalizer``, the de facto standard for published WER; the DP
-edit-distance is delegated to ``jiwer`` for correctness and speed.
+Text normalization is our copy of Whisper's ``EnglishTextNormalizer``, the de
+facto standard for published WER, in ``english_normalizer``; the DP edit-distance
+is delegated to ``jiwer`` for correctness and speed.
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ from typing import Literal
 
 import jiwer
 from pydantic import BaseModel
-from whisper_normalizer.english import EnglishTextNormalizer
+
+from coval_bench.metrics.english_normalizer import EnglishTextNormalizer
 
 # Bumped on any behavioural change to normalization; surfaced on ``WERResult``
 # so a result row can be attributed to the revision that produced it.
@@ -54,24 +55,7 @@ class WERResult(BaseModel):
 
 _normalizer = EnglishTextNormalizer()
 
-_PARENTHESES = re.compile(r"[()]")
-_ELLIPSIS = re.compile(r"…|\.(?:\s*\.)+")
-_INITIALISM = re.compile(r"(?<![A-Za-z])(?:[A-Za-z]\.)+[A-Za-z]?(?![A-Za-z])")
-_OCLOCK = re.compile(r"\s*\bo'?clock\b", re.IGNORECASE)
-_CLOCK_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
-_DOTTED_CLOCK_TIME = re.compile(
-    r"(?<![$£€.\d])\b(\d{1,2})\.(\d{2})(?=\s*[ap]\.?\s?m\b)", re.IGNORECASE
-)
 _SPLIT_MERIDIEM = re.compile(r"(?<=\d) ([ap]) m\b")
-
-_SMALL_NUMBER_WORDS = (
-    "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
-    "sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
-)
-# the whisper normalizer glues digits onto a following spelled-out number
-_DIGITS_THEN_NUMBER_WORD = re.compile(
-    rf"(?<=\d)[,\s]+(?=(?:{_SMALL_NUMBER_WORDS})\b)", re.IGNORECASE
-)
 
 # Equivalent spellings, applied after normalization. Add to this as new ones turn up.
 _VARIANTS = {
@@ -115,131 +99,11 @@ _VARIANTS = {
 }
 _VARIANT = re.compile(r"\b(?:" + "|".join(map(re.escape, _VARIANTS)) + r")\b")
 
-# The whisper normalizer drops leading zeros ("0042" -> "42") and reads any lone "o" as
-# zero, so we hide those tokens from it as placeholder words and put them back after.
-_LEADING_ZERO = re.compile(r"(?<![\d.,:])0[0-9]+(?![0-9]|[.,:][0-9])")
-_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?!\w|\.\w|'clock)", re.IGNORECASE)
-_NUMBER = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|oh|o)"
-_NUMBER_BEFORE = re.compile(rf"(?<![\w']){_NUMBER}[\s.,-]*$", re.IGNORECASE)
-_NUMBER_AFTER = re.compile(rf"[\s.,-]*{_NUMBER}(?![\w'])", re.IGNORECASE)
-_KEPT = re.compile(r"qqkept([a-k]+)qq")
-_KEPT_CODE = "abcdefghijk"
-
-# Spoken digits come out of the whisper normalizer as one number, so a written phone
-# number is joined to match.
-_PHONE = re.compile(
-    r"(?<![\d.,-])(?:\(\d{3}\)\s*|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d|[.,-]\d)"
-    r"|(?<![\d.,-])\d{3}-\d{4}(?!\d|[.,-]\d)"
-)
-# ... and so are single digits written apart ("4 0 5", "4 O 5", "4, oh, 5").
-_DIGIT = r"(?:[0-9]|o|oh)"
-_DIGIT_RUN = re.compile(rf"(?<![\w.,'-]){_DIGIT}(?:\s+{_DIGIT})+(?![\w'-]|[.,]\d)", re.IGNORECASE)
-_DIGIT_RUN_GAP = re.compile(r"\s+")
-# The whisper normalizer also joins numbers across commas ("one, two, and three" -> "12 and 3").
-# A comma between numbers splits them, unless both are single digits (an ID read out one by
-# one), and every comma in a list ending in "and"/"or" splits.
-_SINGLE_DIGIT = re.compile(
-    r"[0-9]|zero|oh|o|one|two|three|four|five|six|seven|eight|nine", re.IGNORECASE
-)
-_ANY_NUMBER = rf"(?:[0-9]+|zero|oh|o|{_SMALL_NUMBER_WORDS}|hundred|thousand|million)"
-_NUMBER_LIST = re.compile(
-    rf"\b{_ANY_NUMBER}(?:,\s+{_ANY_NUMBER})*,?\s+(?:and|or)\s+{_ANY_NUMBER}\b", re.IGNORECASE
-)
-_NUMBER_COMMA = re.compile(rf"\b({_ANY_NUMBER}),\s+(?=({_ANY_NUMBER})\b)", re.IGNORECASE)
-_BREAK = "\x00"
-_SPOKEN_PHONE = re.compile(r"\b([0-9]{3}) ([0-9]{3}) ([0-9]{4})\b")
-# The whisper normalizer reads "st" and "dr" as titles; after a street name they're streets.
-_ST_DR = re.compile(r"\b(st|dr)\b\.?", re.IGNORECASE)
-# A street name is a capitalized word not starting a sentence, or follows a house number.
-_STREET_NAME_BEFORE = re.compile(r"(?:(?<=[^.!?\s]\s)[A-Z][\w']*|\b[0-9][\w']*(?:\s+[\w']+)?)\s+$")
-_NAME_AFTER = re.compile(r"\s*[A-Z]")
-_STREET = {"st": "street", "dr": "drive"}
-# ... and deletes "mm" as a filler, which after a number is millimeters.
-_MILLIMETERS = re.compile(r"\s*\bmm\b", re.IGNORECASE)
-_NUMBER_BEFORE_MM = re.compile(
-    rf"(?:[0-9]|\b(?:zero|{_SMALL_NUMBER_WORDS}|hundred|thousand|half))$", re.IGNORECASE
-)
-
-
-def _join_initialism(match: re.Match[str]) -> str:
-    letters = match.group(0).replace(".", "")
-    return letters if len(letters) > 1 else match.group(0)
-
-
-def _join_clock_time(match: re.Match[str]) -> str:
-    hour, minute = match.groups()
-    return hour if minute == "00" else hour + minute
-
-
-def _kept(token: str) -> str:
-    return " qqkept" + "".join(_KEPT_CODE["0123456789o".index(c)] for c in token) + "qq "
-
-
-def _keep_letter_o(match: re.Match[str]) -> str:
-    text = match.string
-    if _NUMBER_BEFORE.search(text, 0, match.start()) or _NUMBER_AFTER.match(text, match.end()):
-        return match.group(0)
-    return _kept("o")
-
-
-def _join_digits(match: re.Match[str]) -> str:
-    digits = _DIGIT_RUN_GAP.split(match.group(0))
-    if not any(digit.isdigit() for digit in digits):
-        return match.group(0)
-    return "".join(digit if digit.isdigit() else "0" for digit in digits)
-
-
-def _millimeters(match: re.Match[str]) -> str:
-    if _NUMBER_BEFORE_MM.search(match.string, 0, match.start()):
-        return " millimeters"
-    return match.group(0)
-
-
-def _number_comma(match: re.Match[str]) -> str:
-    if _SINGLE_DIGIT.fullmatch(match.group(1)) and _SINGLE_DIGIT.fullmatch(match.group(2)):
-        return match.group(1) + " "
-    return match.group(1) + f" {_BREAK} "
-
-
-def _street(match: re.Match[str]) -> str:
-    text = match.string
-    if _STREET_NAME_BEFORE.search(text, 0, match.start()) and not _NAME_AFTER.match(
-        text, match.end()
-    ):
-        return _STREET[match.group(1).lower()]
-    return match.group(0)
-
-
-def _restore_kept(match: re.Match[str]) -> str:
-    return "".join("0123456789o"[_KEPT_CODE.index(c)] for c in match.group(1))
-
 
 def normalize_text(text: str) -> str:
-    """Canonical normalization: ``EnglishTextNormalizer`` plus our cleanup rules."""
-    text = text.replace("’", "'")
-    text = _PHONE.sub(lambda match: re.sub(r"\D", "", match.group(0)), text)
-    text = _NUMBER_LIST.sub(lambda match: match.group(0).replace(",", f" {_BREAK}"), text)
-    text = _NUMBER_COMMA.sub(_number_comma, text)
-    text = _DIGIT_RUN.sub(_join_digits, text)
-    text = _ST_DR.sub(_street, text)
-    text = _MILLIMETERS.sub(_millimeters, text)
-    text = _LONE_O.sub(_keep_letter_o, text)
-    text = _LEADING_ZERO.sub(lambda match: _kept(match.group(0)), text)
-    text = _PARENTHESES.sub(" ", text)
-    text = _ELLIPSIS.sub(" ", text)
-    text = _INITIALISM.sub(_join_initialism, text)
-    text = _OCLOCK.sub("", text)
-    text = _CLOCK_TIME.sub(_join_clock_time, text)
-    text = _DOTTED_CLOCK_TIME.sub(_join_clock_time, text)
-    words = [
-        word
-        for chunk in text.split(_BREAK)
-        for part in _DIGITS_THEN_NUMBER_WORD.split(chunk)
-        for word in _normalizer(part).split()
-        if any(char.isalnum() for char in word)
-    ]
-    normalized = _KEPT.sub(_restore_kept, _SPLIT_MERIDIEM.sub(r" \1m", " ".join(words)))
-    normalized = _SPOKEN_PHONE.sub(r"\1\2\3", normalized)
+    """Canonical normalization: ``EnglishTextNormalizer`` plus equivalent spellings."""
+    words = [word for word in _normalizer(text).split() if any(char.isalnum() for char in word)]
+    normalized = _SPLIT_MERIDIEM.sub(r" \1m", " ".join(words))
     return _VARIANT.sub(lambda match: _VARIANTS[match.group(0)], normalized)
 
 

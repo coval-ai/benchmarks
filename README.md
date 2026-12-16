@@ -57,7 +57,7 @@ Every clip is loudness-normalized to −20 dBFS RMS and **pinned to a SHA-256 ha
 - **The model, not the network.** TCP, TLS, and protocol handshakes are excluded from every provider's latency the same way. HTTP clients are pre-warmed over HTTP/2, and dedicated endpoints are scaled up before timing starts.
 - **Honest exclusions.** If a provider's wire protocol would make a metric measure something other than the model (a fixed emission tick, say), we withhold that metric instead of publishing a misleading number.
 - **Methodology changes are dated, not hidden.** When scoring changes, results from before and after are marked incomparable rather than quietly blended. The [changelog is in the methodology](docs/methodology.md).
-- **Pinned scoring libraries.** `jiwer` and `whisper-normalizer` are locked in `uv.lock`.
+- **Pinned scoring.** `jiwer` is locked in `uv.lock`, and the text normalizer is a copy of Whisper's kept in this repo, so a library release can't change scores.
 
 Read the full reproducibility contract in [`docs/methodology.md`](docs/methodology.md).
 

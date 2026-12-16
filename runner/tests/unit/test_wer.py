@@ -180,6 +180,14 @@ def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
         ("Assunção", "assuncao"),
         ("Mr. O'Connor", "mister o connor"),
         ("five o'clock", "5"),
+        ("O4 passes", "0 4 passes"),
+        ("unit 007 Rd", "unit 007 road"),
+        ("the 4th and 5 th", "the 4th and 5th"),
+        ("a 5 mm screw", "a 5 mm screw"),
+        ("mm I see", "i see"),
+        ("one, two, and three", "one 2 and 3"),
+        ("room 5 twenty", "room 5 20"),
+        ("00:15am", "0 15 am"),
     ],
 )
 def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:
