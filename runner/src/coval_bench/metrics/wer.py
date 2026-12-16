@@ -118,7 +118,7 @@ _VARIANT = re.compile(r"\b(?:" + "|".join(map(re.escape, _VARIANTS)) + r")\b")
 # The whisper normalizer drops leading zeros ("0042" -> "42") and reads any lone "o" as
 # zero, so we hide those tokens from it as placeholder words and put them back after.
 _LEADING_ZERO = re.compile(r"(?<![\d.,:])0[0-9]+(?![0-9]|[.,:][0-9])")
-_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?![\w']|\.\w)", re.IGNORECASE)
+_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?!\w|\.\w|'clock)", re.IGNORECASE)
 _NUMBER = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|oh|o)"
 _NUMBER_BEFORE = re.compile(rf"(?<![\w']){_NUMBER}[\s.,-]*$", re.IGNORECASE)
 _NUMBER_AFTER = re.compile(rf"[\s.,-]*{_NUMBER}(?![\w'])", re.IGNORECASE)

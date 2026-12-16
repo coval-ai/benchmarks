@@ -178,6 +178,8 @@ def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
         ("0.5 percent", "0.5%"),
         ("O.R.D. 24589", "ord 24589"),
         ("Assunção", "assuncao"),
+        ("Mr. O'Connor", "mister o connor"),
+        ("five o'clock", "5"),
     ],
 )
 def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:
