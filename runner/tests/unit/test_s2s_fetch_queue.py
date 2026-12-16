@@ -29,7 +29,12 @@ NAMES = metric_names(
         "workflow-bank": {
             "v1": {
                 "test_set_id": "TS1",
-                "metric_ids": {"latency": "m-latency", "judge": "m-judge", "new": "m-new"},
+                "metric_ids": {
+                    "latency": "m-latency",
+                    "corral_turn_latency": "m-corral",
+                    "judge": "m-judge",
+                    "new": "m-new",
+                },
             }
         },
         "interruption-yield": {
@@ -37,15 +42,7 @@ NAMES = metric_names(
                 "metric_ids": {"yielded": "m-yielded", "gate": "m-gate", "stop_latency": "m-stop"}
             }
         },
-        "id-roulette": {
-            "v1": {
-                "metric_ids": {
-                    "character_error_rate": "m-cer",
-                    "latency": "m-recording",
-                    "corral_turn_latency": "m-corral",
-                }
-            }
-        },
+        "id-roulette": {"v1": {"metric_ids": {"character_error_rate": "m-cer"}}},
         "baseline-interruption": {"v1": {"metric_ids": {"both_answered": "m-both"}}},
     }
 )
@@ -252,10 +249,10 @@ async def test_corral_and_coval_latency_are_stored_side_by_side(
 ) -> None:
     state = await _fetch_one(
         fetch_pg,
-        "id-roulette.v1",
+        "workflow-bank.v1",
         NOW - timedelta(hours=2),
         [
-            {"metric_id": "m-recording", "value": 1.2, "status": "COMPLETED"},
+            {"metric_id": "m-latency", "value": 1.2, "status": "COMPLETED"},
             {"metric_id": "m-corral", "value": 954.26, "status": "COMPLETED"},
         ],
     )
