@@ -32,6 +32,7 @@ class Metric(StrEnum):
     RTF = "RTF"
     AUDIO_TO_FINAL = "AudioToFinal"
     V2V = "V2V"
+    CORRAL_TURN_LATENCY = "CorralTurnLatency"
     INSTRUCTION_FOLLOWING = "InstructionFollowing"
     INTERRUPTION_RATE = "InterruptionRate"
     CALL_LENGTH = "CallLength"
@@ -169,6 +170,13 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
     ),
     Metric.V2V: MetricSpec(
         display_name="Voice-to-Voice Latency",
+        units="milliseconds",
+        direction=MetricDirection.LOWER_IS_BETTER,
+        decimals=0,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
+    Metric.CORRAL_TURN_LATENCY: MetricSpec(
+        display_name="Corral Turn Latency",
         units="milliseconds",
         direction=MetricDirection.LOWER_IS_BETTER,
         decimals=0,
@@ -353,6 +361,7 @@ METRIC_VALUE_CONTRACTS: dict[tuple[Metric, str], MetricValueContract] = {
         Metric.RTF,
         Metric.AUDIO_TO_FINAL,
         Metric.V2V,
+        Metric.CORRAL_TURN_LATENCY,
         Metric.INSTRUCTION_FOLLOWING,
         Metric.INTERRUPTION_RATE,
         Metric.CALL_LENGTH,

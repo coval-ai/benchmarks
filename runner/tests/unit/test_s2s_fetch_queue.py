@@ -37,7 +37,15 @@ NAMES = metric_names(
                 "metric_ids": {"yielded": "m-yielded", "gate": "m-gate", "stop_latency": "m-stop"}
             }
         },
-        "id-roulette": {"v1": {"metric_ids": {"character_error_rate": "m-cer"}}},
+        "id-roulette": {
+            "v1": {
+                "metric_ids": {
+                    "character_error_rate": "m-cer",
+                    "latency": "m-recording",
+                    "corral_turn_latency": "m-corral",
+                }
+            }
+        },
         "baseline-interruption": {"v1": {"metric_ids": {"both_answered": "m-both"}}},
     }
 )
@@ -237,6 +245,28 @@ async def test_an_error_rate_fraction_is_stored_as_a_percentage(
     )
 
     assert state == ([("sim-1", "CharacterErrorRate", 25.0, "gpt-realtime-2")], [])
+
+
+async def test_corral_and_coval_latency_are_stored_side_by_side(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "id-roulette.v1",
+        NOW - timedelta(hours=2),
+        [
+            {"metric_id": "m-recording", "value": 1.2, "status": "COMPLETED"},
+            {"metric_id": "m-corral", "value": 954.26, "status": "COMPLETED"},
+        ],
+    )
+
+    assert state == (
+        [
+            ("sim-1", "CorralTurnLatency", 954.3, "gpt-realtime-2"),
+            ("sim-1", "V2V", 1200.0, "gpt-realtime-2"),
+        ],
+        [],
+    )
 
 
 async def test_a_skipped_metric_or_an_unknown_verdict_does_not_hold_the_simulation(

@@ -30,6 +30,7 @@ def test_metric_values_match_stored_strings() -> None:
         "RTF",
         "AudioToFinal",
         "V2V",
+        "CorralTurnLatency",
         "InstructionFollowing",
         "InterruptionRate",
         "CallLength",
@@ -56,6 +57,7 @@ def test_units_match_stored_strings() -> None:
         Metric.RTF: "ratio",
         Metric.AUDIO_TO_FINAL: "seconds",
         Metric.V2V: "milliseconds",
+        Metric.CORRAL_TURN_LATENCY: "milliseconds",
         Metric.INSTRUCTION_FOLLOWING: "percent",
         Metric.INTERRUPTION_RATE: "per_minute",
         Metric.CALL_LENGTH: "seconds",
@@ -79,6 +81,7 @@ def test_benchmark_coverage() -> None:
         assert METRIC_SPECS[metric].benchmarks == {Benchmark.STT}
     assert METRIC_SPECS[Metric.TTFT].benchmarks == {Benchmark.STT, Benchmark.LLM}
     assert METRIC_SPECS[Metric.V2V].benchmarks == {Benchmark.S2S}
+    assert METRIC_SPECS[Metric.CORRAL_TURN_LATENCY].benchmarks == {Benchmark.S2S}
     assert METRIC_SPECS[Metric.INSTRUCTION_FOLLOWING].benchmarks == {Benchmark.S2S, Benchmark.LLM}
     assert METRIC_SPECS[Metric.EXPECTED_BEHAVIOR_ADHERENCE].benchmarks == {Benchmark.S2S}
     assert METRIC_SPECS[Metric.WORKFLOW_ADHERENCE].benchmarks == {Benchmark.S2S}
