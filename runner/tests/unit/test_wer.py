@@ -217,7 +217,9 @@ def test_phone_numbers_streets_and_millimeters_score_zero(ref: str, hyp: str) ->
     assert compute_wer(ref, hyp).wer == 0.0
 
 
-@pytest.mark.parametrize("text", ["4 O 5", "4 0 5", "four oh five", "405"])
+@pytest.mark.parametrize(
+    "text", ["4 O 5", "4 0 5", "four oh five", "405", "4, oh, 5", "four, oh, five"]
+)
 def test_digit_runs_match_however_written(text: str) -> None:
     assert normalize_text(text) == "405"
 
@@ -239,8 +241,29 @@ def test_normalizer_edge_cases(text: str, expected: str) -> None:
     assert normalize_text(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("sizes one, two, and three", "sizes one 2 and 3"),
+        ("sizes 1, 2, and 3", "sizes one 2 and 3"),
+        ("one, two or three", "one 2 or 3"),
+        ("fifteen, nineteen forty", "15 1940"),
+        ("sixty, seventy", "60 70"),
+        ("it costs 1,000", "it costs 1000"),
+    ],
+)
+def test_numbers_split_at_commas(text: str, expected: str) -> None:
+    assert normalize_text(text) == expected
+
+
 def test_listed_digits_are_not_joined() -> None:
     assert compute_wer("sizes 1, 2, and 3", "sizes 12 and 3").wer > 0
+    assert compute_wer("sizes one, two, and three", "sizes 12 and 3").wer > 0
+
+
+def test_phone_number_read_in_groups() -> None:
+    spoken = "four one five, five five five, zero one nine two"
+    assert compute_wer("415-555-0192", spoken).wer == 0.0
 
 
 def test_spoken_number_before_mm() -> None:

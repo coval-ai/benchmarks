@@ -171,6 +171,10 @@ its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
   joined into one number, which is what the spoken digits turn into.
 - Single digits written apart are joined the same way, so `4 0 5`, `4 O 5`,
   `four oh five` and `405` all match.
+- A comma between numbers keeps them apart (`fifteen, nineteen forty` is
+  `15 1940`, not `151940`), and so does every comma in a list ending in `and`
+  or `or` (`one, two, and three`). Single digits read out with commas
+  (`four, oh, five`) still join into one number.
 - `St` and `Dr` after a street name (`Main St`, `123 Oak Dr`) read as `street`
   and `drive`. Before a name (`St. Louis`, `Dr. Smith`) they stay `saint` and
   `doctor`.

@@ -135,6 +135,19 @@ _PHONE = re.compile(
 _DIGIT = r"(?:[0-9]|o|oh)"
 _DIGIT_RUN = re.compile(rf"(?<![\w.,'-]){_DIGIT}(?:\s+{_DIGIT})+(?![\w'-]|[.,]\d)", re.IGNORECASE)
 _DIGIT_RUN_GAP = re.compile(r"\s+")
+# The whisper normalizer also joins numbers across commas ("one, two, and three" -> "12 and 3").
+# A comma between numbers splits them, unless both are single digits (an ID read out one by
+# one), and every comma in a list ending in "and"/"or" splits.
+_SINGLE_DIGIT = re.compile(
+    r"[0-9]|zero|oh|o|one|two|three|four|five|six|seven|eight|nine", re.IGNORECASE
+)
+_ANY_NUMBER = rf"(?:[0-9]+|zero|oh|o|{_SMALL_NUMBER_WORDS}|hundred|thousand|million)"
+_NUMBER_LIST = re.compile(
+    rf"\b{_ANY_NUMBER}(?:,\s+{_ANY_NUMBER})*,?\s+(?:and|or)\s+{_ANY_NUMBER}\b", re.IGNORECASE
+)
+_NUMBER_COMMA = re.compile(rf"\b({_ANY_NUMBER}),\s+(?=({_ANY_NUMBER})\b)", re.IGNORECASE)
+_BREAK = "\x00"
+_SPOKEN_PHONE = re.compile(r"\b([0-9]{3}) ([0-9]{3}) ([0-9]{4})\b")
 # The whisper normalizer reads "st" and "dr" as titles; after a street name they're streets.
 _ST_DR = re.compile(r"\b(st|dr)\b\.?", re.IGNORECASE)
 # A street name is a capitalized word not starting a sentence, or follows a house number.
@@ -182,6 +195,12 @@ def _millimeters(match: re.Match[str]) -> str:
     return match.group(0)
 
 
+def _number_comma(match: re.Match[str]) -> str:
+    if _SINGLE_DIGIT.fullmatch(match.group(1)) and _SINGLE_DIGIT.fullmatch(match.group(2)):
+        return match.group(1) + " "
+    return match.group(1) + f" {_BREAK} "
+
+
 def _street(match: re.Match[str]) -> str:
     text = match.string
     if _STREET_NAME_BEFORE.search(text, 0, match.start()) and not _NAME_AFTER.match(
@@ -199,6 +218,8 @@ def normalize_text(text: str) -> str:
     """Canonical normalization: ``EnglishTextNormalizer`` plus our cleanup rules."""
     text = text.replace("’", "'")
     text = _PHONE.sub(lambda match: re.sub(r"\D", "", match.group(0)), text)
+    text = _NUMBER_LIST.sub(lambda match: match.group(0).replace(",", f" {_BREAK}"), text)
+    text = _NUMBER_COMMA.sub(_number_comma, text)
     text = _DIGIT_RUN.sub(_join_digits, text)
     text = _ST_DR.sub(_street, text)
     text = _MILLIMETERS.sub(_millimeters, text)
@@ -212,11 +233,13 @@ def normalize_text(text: str) -> str:
     text = _DOTTED_CLOCK_TIME.sub(_join_clock_time, text)
     words = [
         word
-        for part in _DIGITS_THEN_NUMBER_WORD.split(text)
+        for chunk in text.split(_BREAK)
+        for part in _DIGITS_THEN_NUMBER_WORD.split(chunk)
         for word in _normalizer(part).split()
         if any(char.isalnum() for char in word)
     ]
     normalized = _KEPT.sub(_restore_kept, _SPLIT_MERIDIEM.sub(r" \1m", " ".join(words)))
+    normalized = _SPOKEN_PHONE.sub(r"\1\2\3", normalized)
     return _VARIANT.sub(lambda match: _VARIANTS[match.group(0)], normalized)
 
 
