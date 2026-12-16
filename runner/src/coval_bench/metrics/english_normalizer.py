@@ -28,7 +28,8 @@
 # SOFTWARE.
 """Whisper's English text normalizer, copied so its rules can be fixed in place.
 
-``english_spelling.json`` is Whisper's British-to-American spelling table.
+Changes from Whisper are marked "Coval". ``english_spelling.json`` is Whisper's
+British-to-American spelling table.
 """
 
 import json
@@ -85,6 +86,129 @@ def remove_symbols_and_diacritics(s: str, keep: str = "") -> str:
     )
 
 
+# Coval's changes to Whisper's rules. Whisper drops leading zeros ("0042" -> "42"), reads
+# any lone "o" as zero, glues digits onto a following number word ("5 twenty" -> "520"),
+# joins numbers across commas ("one, two, and three" -> "12 and 3"), reads "St"/"Dr" as
+# saint/doctor and deletes "mm" as a filler.
+_SMALL_NUMBER_WORDS = (
+    "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    "sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+)
+# A number with a leading zero is an ID, written as it is ("0042"), and a symbol on it is dropped.
+_LEADING_ZERO = re.compile(r"(0[0-9]+)[%¢$€£]*")
+# "o" is zero only next to a number, where it becomes the zero word "oh".
+_LONE_O = re.compile(r"(?<![\w'])(?<!\w\.)o(?![\w']|\.\w)", re.IGNORECASE)
+_DIGIT_WORD = r"(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|oh|o)"
+_NUMBER_BEFORE = re.compile(rf"(?<![\w']){_DIGIT_WORD}[\s.,-]*$", re.IGNORECASE)
+_NUMBER_AFTER = re.compile(rf"[\s.,-]*{_DIGIT_WORD}(?![\w'])", re.IGNORECASE)
+# An "o" or "º" touching a digit is zero ("O4", "3º"). So is an "o" beside an apostrophe
+# ("O'Connor"), only to keep NORM_VERSION 6 scores.
+_DIGIT_O = re.compile(r"(?<=\d)[oº](?![^\W\d_])|(?<![^\W\d_])[oº](?=\d)", re.IGNORECASE)
+_APOSTROPHE_O = re.compile(r"(?<![\w'])o(?='(?!clock\b))|(?<=\w')o(?![\w'])", re.IGNORECASE)
+
+# Spoken digits come out as one number, so a written phone number is joined to match ...
+_PHONE = re.compile(
+    r"(?<![\d.,-])(?:\(\d{3}\)\s*|\d{3}[-.\s])\d{3}[-.\s]\d{4}(?!\d|[.,-]\d)"
+    r"|(?<![\d.,-])\d{3}-\d{4}(?!\d|[.,-]\d)"
+)
+_SPOKEN_PHONE = re.compile(r"\b([0-9]{3}) ([0-9]{3}) ([0-9]{4})\b")
+# ... and so are single digits written apart ("4 0 5", "4 O 5", "4, oh, 5").
+_DIGIT = r"(?:[0-9]|o|oh)"
+_DIGIT_RUN = re.compile(rf"(?<![\w.,'-]){_DIGIT}(?:\s+{_DIGIT})+(?![\w'-]|[.,]\d)", re.IGNORECASE)
+# A comma between numbers keeps them apart, unless both are single digits (an ID read out
+# one by one), and every comma in a list ending in "and"/"or" does.
+_SINGLE_DIGIT = re.compile(
+    r"[0-9]|zero|oh|o|one|two|three|four|five|six|seven|eight|nine", re.IGNORECASE
+)
+_ANY_NUMBER = rf"(?:[0-9]+|zero|oh|o|{_SMALL_NUMBER_WORDS}|hundred|thousand|million)"
+_NUMBER_LIST = re.compile(
+    rf"\b{_ANY_NUMBER}(?:,\s+{_ANY_NUMBER})*,?\s+(?:and|or)\s+{_ANY_NUMBER}\b", re.IGNORECASE
+)
+_NUMBER_COMMA = re.compile(rf"\b({_ANY_NUMBER}),\s+(?=({_ANY_NUMBER})\b)", re.IGNORECASE)
+_BREAK = "\x00"  # numbers are read separately on each side
+_DIGITS_THEN_NUMBER_WORD = re.compile(
+    rf"(?<=\d)[,\s]+(?=(?:{_SMALL_NUMBER_WORDS})\b)", re.IGNORECASE
+)
+# After a street name, "St" and "Dr" are street and drive. A street name is a capitalized
+# word not starting a sentence, or follows a house number.
+_ST_DR = re.compile(r"\b(st|dr)\b\.?", re.IGNORECASE)
+_STREET_NAME_BEFORE = re.compile(r"(?:(?<=[^.!?\s]\s)[A-Z][\w']*|\b[0-9][\w']*(?:\s+[\w']+)?)\s+$")
+_NAME_AFTER = re.compile(r"\s*[A-Z]")
+_STREET = {"st": "street", "dr": "drive"}
+# Formatting that differs between references and transcripts without being an error.
+_PARENTHESES = re.compile(r"[()]")
+_ELLIPSIS = re.compile(r"…|\.(?:\s*\.)+")
+_INITIALISM = re.compile(r"(?<![A-Za-z])(?:[A-Za-z]\.)+[A-Za-z]?(?![A-Za-z])")
+_OCLOCK = re.compile(r"\s*\bo'?clock\b", re.IGNORECASE)
+_CLOCK_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+_DOTTED_CLOCK_TIME = re.compile(
+    r"(?<![$£€.\d])\b(\d{1,2})\.(\d{2})(?=\s*[ap]\.?\s?m\b)", re.IGNORECASE
+)
+# A leading zero next to a colon, a comma or a non-ASCII digit is not an ID ("06:30", "0２").
+_NOT_ID_ZERO = re.compile(
+    r"(?<![\d.,:])0+(?=[0-9]*[,:][0-9])|(?<=:)0+(?=[0-9])|(?<=(?<![0-9]),)0+(?=[0-9])"
+    r"|(?<![\d.,:])0+(?=[^\x00-\x7f\D]|[¹²³⁰-⁹₀-₉])"
+)
+# After a number, "mm" is millimeters, not the filler Whisper deletes.
+_MILLIMETERS = re.compile(r"\s*\bmm\b", re.IGNORECASE)
+_NUMBER_BEFORE_MM = re.compile(
+    rf"(?:[0-9]|\b(?:zero|{_SMALL_NUMBER_WORDS}|hundred|thousand|half))$", re.IGNORECASE
+)
+_SUFFIX = re.compile(r"(?<![0-9])([0-9]+)\s+(st|nd|rd|th|s)\b")
+
+
+def _join_digits(match: Match[str]) -> str:
+    digits = match.group(0).split()
+    if not any(digit.isdigit() for digit in digits):
+        return match.group(0)
+    return "".join(digit if digit.isdigit() else "0" for digit in digits)
+
+
+def _number_comma(match: Match[str]) -> str:
+    if _SINGLE_DIGIT.fullmatch(match.group(1)) and _SINGLE_DIGIT.fullmatch(match.group(2)):
+        return match.group(1) + " "
+    return match.group(1) + f" {_BREAK} "
+
+
+def _street(match: Match[str]) -> str:
+    text = match.string
+    if _STREET_NAME_BEFORE.search(text, 0, match.start()) and not _NAME_AFTER.match(
+        text, match.end()
+    ):
+        return _STREET[match.group(1).lower()]
+    return match.group(0)
+
+
+def _join_initialism(match: Match[str]) -> str:
+    letters = match.group(0).replace(".", "")
+    return letters if len(letters) > 1 else match.group(0)
+
+
+def _join_clock_time(match: Match[str]) -> str:
+    hour, minute = match.groups()
+    return str(int(hour if minute == "00" else hour + minute))
+
+
+def _lone_o(match: Match[str]) -> str:
+    text = match.string
+    if _NUMBER_BEFORE.search(text, 0, match.start()) or _NUMBER_AFTER.match(text, match.end()):
+        return "oh"
+    return match.group(0)
+
+
+def _millimeters(match: Match[str]) -> str:
+    if _NUMBER_BEFORE_MM.search(match.string, 0, match.start()):
+        return " millimeters"
+    return match.group(0)
+
+
+def _suffix(match: Match[str]) -> str:
+    number = match.group(1)
+    if _LEADING_ZERO.fullmatch(number) and match.string[match.start() - 1 : match.start()] != ".":
+        return match.group(0)  # "007 rd" is not an ordinal
+    return number + match.group(2)
+
+
 class EnglishNumberNormalizer:
     """
     Convert any spelled-out numbers into arabic numbers, while handling:
@@ -97,8 +221,7 @@ class EnglishNumberNormalizer:
     """
 
     def __init__(self) -> None:
-
-        self.zeros = {"o", "oh", "zero"}
+        self.zeros = {"oh", "zero"}  # Coval: "o" is zero only where a rule above made it "oh"
         self.ones = {
             name: i
             for i, name in enumerate(
@@ -263,9 +386,19 @@ class EnglishNumberNormalizer:
                 skip = False
                 continue
 
-            next_is_numeric = next is not None and re.match(r"^\d+(\.\d+)?$", next)
+            next_is_numeric = (
+                next is not None
+                and re.match(r"^\d+(\.\d+)?$", next)
+                and not _LEADING_ZERO.fullmatch(next)
+            )
             has_prefix = current[0] in self.prefixes
             current_without_prefix = current[1:] if has_prefix else current
+            leading_zero = _LEADING_ZERO.fullmatch(current_without_prefix)
+            if leading_zero:  # Coval
+                if value is not None:
+                    yield output(value)
+                yield leading_zero.group(1)
+                continue
             if re.match(r"^\d+(\.\d+)?$", current_without_prefix):
                 # arabic numbers (potentially with signs and fractions)
                 f = Fraction(current_without_prefix)
@@ -480,7 +613,7 @@ class EnglishNumberNormalizer:
         s = re.sub(r"([0-9])([a-z])", r"\1 \2", s)
 
         # but remove spaces which could be a suffix
-        s = re.sub(r"([0-9])\s+(st|nd|rd|th|s)\b", r"\1\2", s)
+        s = _SUFFIX.sub(_suffix, s)  # Coval: not after a leading zero
 
         return s
 
@@ -742,8 +875,26 @@ class EnglishTextNormalizer:
         self.standardize_spellings = EnglishSpellingNormalizer()
 
     def __call__(self, s: str) -> str:
-        s = s.lower()
         s = s.replace("’", "'")  # curly apostrophes are contractions too
+        # Coval: number and street rules that need the original commas and case
+        s = _PHONE.sub(lambda match: re.sub(r"\D", "", match.group(0)), s)
+        s = _NUMBER_LIST.sub(lambda match: match.group(0).replace(",", f" {_BREAK}"), s)
+        s = _NUMBER_COMMA.sub(_number_comma, s)
+        s = _DIGIT_RUN.sub(_join_digits, s)
+        s = _ST_DR.sub(_street, s)
+        s = _MILLIMETERS.sub(_millimeters, s)
+        s = _LONE_O.sub(_lone_o, s)
+        s = _DIGIT_O.sub("oh", s)
+        s = _APOSTROPHE_O.sub("oh", s)
+        s = _PARENTHESES.sub(" ", s)
+        s = _ELLIPSIS.sub(" ", s)
+        s = _INITIALISM.sub(_join_initialism, s)
+        s = _OCLOCK.sub("", s)
+        s = _CLOCK_TIME.sub(_join_clock_time, s)
+        s = _DOTTED_CLOCK_TIME.sub(_join_clock_time, s)
+        s = _NOT_ID_ZERO.sub("", s)
+        s = _DIGITS_THEN_NUMBER_WORD.sub(f" {_BREAK} ", s)
+        s = s.lower()
 
         s = re.sub(r"[<\[][^>\]]*[>\]]", "", s)  # remove words between brackets
         s = re.sub(r"\(([^)]+?)\)", "", s)  # remove words between parenthesis
@@ -757,7 +908,7 @@ class EnglishTextNormalizer:
         s = re.sub(r"\.([^0-9]|$)", r" \1", s)  # remove periods not followed by numbers
         s = remove_symbols_and_diacritics(s, keep=".%$¢€£")  # keep numeric symbols
 
-        s = self.standardize_numbers(s)
+        s = " ".join(self.standardize_numbers(part) for part in s.split(_BREAK))
         s = self.standardize_spellings(s)
 
         # now remove prefix/suffix symbols that are not preceded/followed by numbers
@@ -766,4 +917,4 @@ class EnglishTextNormalizer:
 
         s = re.sub(r"\s+", " ", s)  # replace any successive whitespaces with a space
 
-        return s
+        return _SPOKEN_PHONE.sub(r"\1\2\3", s)

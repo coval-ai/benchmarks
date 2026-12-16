@@ -145,15 +145,18 @@ version we're saying the model changed, and it gets fresh sweeps.
 ## WER normalization
 
 Before we compute WER we run the reference and the model's output through the
-same normalization. It's `whisper_normalizer`'s `EnglishTextNormalizer`,
-wrapped by `normalize_text` in `runner/src/coval_bench/metrics/wer.py`. It
-treats spoken and written numbers, dates, currency and percentages as the same
-thing, expands contractions, drops filler words, maps British spellings to
-American, and strips diacritics and punctuation. A possessive `'s` just drops
+same normalization, `normalize_text` in
+`runner/src/coval_bench/metrics/wer.py`. It's built on Whisper's
+`EnglishTextNormalizer`, copied from `whisper_normalizer` 1.0.1 into
+`runner/src/coval_bench/metrics/english_normalizer.py` so we can fix its rules
+in place and no library release can change our scores. It treats spoken and
+written numbers, dates, currency and percentages as the same thing, expands
+contractions, drops filler words, maps British spellings to American, and
+strips diacritics and punctuation. A possessive `'s` just drops
 its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
 `that's`), so `John's going` won't match a reference that says `John is going`.
 
-`normalize_text` adds a few rules on top:
+Our copy changes or adds a few rules:
 
 - Ellipses and other punctuation-only tokens never count as words.
 - Words inside parentheses are kept.
@@ -166,7 +169,8 @@ its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
   not to match.
 - A lone `O` reads as zero only when a number is next to it (`oh five`,
   `O 1 9 2`). Otherwise it stays a letter, so a spelled `S-I-O-B-H-A-N` keeps
-  its O.
+  its O. An `O` beside an apostrophe (`O'Connor`) still reads as zero, which
+  we keep so version 6 scores don't move.
 - A written phone number (`415-555-0192`, `(714) 555-6789`, `555-0192`) is
   joined into one number, which is what the spoken digits turn into.
 - Single digits written apart are joined the same way, so `4 0 5`, `4 O 5`,
@@ -214,9 +218,9 @@ end-of-speech detection.
 
 ## Libraries
 
-Edit distance comes from `jiwer` and normalization comes from
-`whisper-normalizer`. Both are pinned in `runner/uv.lock`, currently `jiwer`
-4.0.0 and `whisper-normalizer` 1.0.1.
+Edit distance comes from `jiwer`, pinned in `runner/uv.lock` (currently
+4.0.0). Normalization is our own copy of `whisper-normalizer` 1.0.1's English
+normalizer, so it only changes when we change it.
 
 ## Running it yourself
 
