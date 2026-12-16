@@ -50,6 +50,7 @@ def fake_settings(tmp_path: Path) -> Settings:
         soniox_api_key=SecretStr("test-soniox-key"),
         assemblyai_api_key=SecretStr("test-assemblyai-key"),
         telnyx_api_key=SecretStr("test-telnyx-key"),
+        krisp_api_key=SecretStr("test-krisp-key"),
         azure_api_key=SecretStr("test-azure-key"),
         azure_region="eastus",
     )

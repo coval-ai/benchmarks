@@ -34,6 +34,7 @@ from coval_bench.providers.tts.groq import GroqTTSProvider
 from coval_bench.providers.tts.guava import GuavaTTSProvider
 from coval_bench.providers.tts.hakim import HakimTTSProvider
 from coval_bench.providers.tts.inworld import InworldTTSProvider
+from coval_bench.providers.tts.krisp import KrispTTSProvider
 from coval_bench.providers.tts.lmnt import LmntTTSProvider
 from coval_bench.providers.tts.minimax import MinimaxTTSProvider
 from coval_bench.providers.tts.murf import MurfTTSProvider
@@ -85,6 +86,7 @@ TTS_PROVIDERS: dict[str, type[TTSProvider]] = {
     "nari": NariTTSProvider,
     "stepfun": StepfunTTSProvider,
     "telnyx": TelnyxTTSProvider,
+    "krisp": KrispTTSProvider,
 }
 
 if GoogleTTSProvider is not None and GOOGLE_TTS_AVAILABLE:
@@ -107,6 +109,7 @@ __all__ = [
     "GradiumTTSProvider",
     "GuavaTTSProvider",
     "HakimTTSProvider",
+    "KrispTTSProvider",
     "LmntTTSProvider",
     "MinimaxTTSProvider",
     "MurfTTSProvider",
