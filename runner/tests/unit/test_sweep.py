@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import pytest
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, NumberDataPoint
+from pydantic import SecretStr
 from pytest_postgresql.factories import postgresql
 from structlog.testing import capture_logs
 
@@ -28,7 +29,7 @@ from tests.unit.conftest import apply_migrations, open_pool
 
 pg_conn = postgresql("pg_proc")
 
-_SETTINGS = cast(Settings, SimpleNamespace())
+_SETTINGS = cast(Settings, SimpleNamespace(typesafe_api_key=None))
 _ONLY = frozenset({"acme/fast-1"})
 
 
@@ -449,6 +450,51 @@ async def test_a_backfill_out_of_time_is_left_for_the_next_run(
 
     assert out_of_time == []
     assert _query(pg_conn, scores) == [("s1", 0, 11), ("s2", 0, 11)]
+
+
+async def test_judgejev_backfills_stored_transcripts_until_the_run_is_out_of_time(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Jev:
+        def __init__(self, api_key: str) -> None: ...
+
+        async def __aenter__(self) -> Jev:
+            return self
+
+        async def __aexit__(self, *_: object) -> None: ...
+
+        async def system_one(self, **_: Any) -> Any:
+            return SimpleNamespace(nouls={"c0": SimpleNamespace(noul=0.25)})
+
+    scores = """SELECT r.sample_id, s.errors, s.reference_units
+                FROM benchmarks_v2.sweep_scores s
+                JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+                WHERE s.metric = 'JudgeJev'
+                ORDER BY r.sample_id"""
+    keyed = cast(Settings, SimpleNamespace(typesafe_api_key=SecretStr("k")))
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(
+            monkeypatch,
+            tmp_path,
+            pool,
+            {"ds-1": "1.0.0"},
+            lambda n: ("hello world", "hello there")[n - 1],
+        )
+        monkeypatch.setattr(sweep, "AsyncTypeSafeClient", Jev)
+        pg_conn.execute("UPDATE benchmarks_v2.metrics SET collected = false")
+        pg_conn.commit()
+        await _run()
+        pg_conn.execute("UPDATE benchmarks_v2.metrics SET collected = true WHERE code = 'JudgeJev'")
+        pg_conn.commit()
+        await sweep.run_sweeps(settings=keyed, kind="stt", max_minutes=0)
+        out_of_time = _query(pg_conn, scores)
+        await sweep.run_sweeps(settings=keyed, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert out_of_time == []
+    assert _query(pg_conn, scores) == [("s1", 0, 2), ("s2", 0.25, 2)]
 
 
 async def test_a_scheduled_run_leaves_an_older_model_versions_transcripts_unscored(

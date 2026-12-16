@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import structlog
+from typesafe_sdk import AsyncTypeSafeClient
 
 from coval_bench import gcs, telemetry
 from coval_bench.arena.provider_health import BENCHING_REASONS, classify_failure
@@ -54,7 +56,7 @@ from coval_bench.db.sweep_store import (
     unfinished_sweeps,
     unscored_results,
 )
-from coval_bench.metrics import compute_cer, compute_ttfs, compute_wer
+from coval_bench.metrics import compute_cer, compute_judgejev, compute_ttfs, compute_wer
 from coval_bench.metrics.wer import NORM_VERSION
 from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.registries import Benchmark, Metric
@@ -531,7 +533,7 @@ async def run_sweeps(
     loop = asyncio.get_running_loop()
     started = loop.time()
     deadline = started + max_minutes * 60
-    async with lifespan_pool(settings) as pool:
+    async with lifespan_pool(settings) as pool, AsyncExitStack() as clients:
         records = [r for r in await RegistryStore(pool).list_models() if r.modality is benchmark]
         ids = {(r.provider, r.model): r.id for r in records}
         roster = [_registered(r) for r in records]
@@ -544,7 +546,14 @@ async def run_sweeps(
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}
         summary.models = len(models)
         collected = {m.code for m in await MetricStore(pool).metrics() if m.collected}
-        scorers = {metric: scorer for metric, scorer in _SCORERS.items() if metric in collected}
+        available = dict(_SCORERS)
+        api_key = settings.typesafe_api_key
+        if api_key is not None and Metric.JUDGE_JEV in collected:
+            jev = await clients.enter_async_context(
+                AsyncTypeSafeClient(api_key=api_key.get_secret_value())
+            )
+            available[Metric.JUDGE_JEV] = partial(compute_judgejev, client=jev)
+        scorers = {metric: scorer for metric, scorer in available.items() if metric in collected}
         if only is None:
             await _rescore(kind, pool, manifests, scorers, deadline)
         summary.opened = await open_sweeps(
