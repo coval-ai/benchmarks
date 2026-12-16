@@ -23,7 +23,7 @@ from coval_bench.providers.stt.gladia import GladiaSTTProvider
 from tests.providers.fakes import FakeWebSocket, fake_connect
 from tests.providers.stt.conftest import load_fixture_events, make_settings
 
-_WS_URL = "wss://api.gladia.io/v2/live/test-session"
+_WS_URL = "wss://us.api.gladia.io/v2/live/test-session"
 
 
 def make_provider() -> GladiaSTTProvider:
@@ -291,7 +291,7 @@ async def _run_solaria_3(
 
 
 @pytest.mark.asyncio
-async def test_solaria_3_uses_connect_host_and_key(audio_pcm_bytes: bytes) -> None:
+async def test_solaria_3_uses_connect_key_and_checks_served_model(audio_pcm_bytes: bytes) -> None:
     result, client = await _run_solaria_3(
         audio_pcm_bytes, _session([{"model": "solaria-3", "reason": "requested"}])
     )
@@ -370,9 +370,8 @@ async def test_solaria_3_fails_when_init_returns_no_id(audio_pcm_bytes: bytes) -
 
 
 @pytest.mark.asyncio
-async def test_solaria_1_stays_on_cloud_host(
-    stt_settings: Settings, audio_pcm_bytes: bytes
-) -> None:
+async def test_solaria_1_uses_us_host_and_cloud_key(audio_pcm_bytes: bytes) -> None:
+    settings = make_settings(gladia_api_key="cloud-key", gladia_connect_api_key="connect-key")
     client = _fake_http_client(_init_ok())
     client.get = AsyncMock()
     with (
@@ -382,12 +381,14 @@ async def test_solaria_1_stays_on_cloud_host(
             return_value=fake_connect(load_fixture_events("gladia", "events-success")),
         ),
     ):
-        result = await GladiaSTTProvider(stt_settings).measure_ttft(
+        result = await GladiaSTTProvider(settings).measure_ttft(
             audio_data=audio_pcm_bytes, channels=1, sample_width=2, sample_rate=16000
         )
 
     assert result.error is None
-    assert client.post.await_args.args[0] == "https://api.gladia.io/v2/live"
+    post = client.post.await_args
+    assert post.args[0] == "https://us.api.gladia.io/v2/live"
+    assert post.kwargs["headers"] == {"x-gladia-key": "cloud-key"}
     client.get.assert_not_awaited()
 
 
