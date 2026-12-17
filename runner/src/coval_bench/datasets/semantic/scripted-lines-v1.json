@@ -1,0 +1,388 @@
+{
+  "schema_version": "0.2-draft",
+  "dataset_id": "scripted-lines",
+  "dataset_identity": "scripted-lines-v1",
+  "normalizer_version": "6",
+  "samples": [
+    {
+      "sample_id": "l1-date-time",
+      "reference": "Hi, I'm calling to reschedule my appointment from Tuesday the fourteenth to Friday the seventeenth at three thirty PM.",
+      "semantic_units": [
+        {
+          "id": "reschedule",
+          "kind": "action",
+          "role": "request",
+          "text": "reschedule",
+          "start_char": 19,
+          "end_char": 29,
+          "canonical_value": "reschedule",
+          "level": 3
+        },
+        {
+          "id": "appointment",
+          "kind": "entity",
+          "role": "target",
+          "text": "appointment",
+          "start_char": 33,
+          "end_char": 44,
+          "canonical_value": "appointment",
+          "level": 3
+        },
+        {
+          "id": "from-date",
+          "kind": "datetime",
+          "role": "from",
+          "text": "Tuesday the fourteenth",
+          "start_char": 50,
+          "end_char": 72,
+          "canonical_value": "Tuesday 14",
+          "level": 3,
+          "accepted_forms": [
+            "Tuesday 14th",
+            "Tuesday the 14",
+            "Tuesday 14"
+          ]
+        },
+        {
+          "id": "to-date",
+          "kind": "datetime",
+          "role": "to",
+          "text": "Friday the seventeenth",
+          "start_char": 76,
+          "end_char": 98,
+          "canonical_value": "Friday 17",
+          "level": 3,
+          "accepted_forms": [
+            "Friday 17th",
+            "Friday the 17",
+            "Friday 17"
+          ]
+        },
+        {
+          "id": "time",
+          "kind": "datetime",
+          "role": "time",
+          "text": "three thirty PM",
+          "start_char": 102,
+          "end_char": 117,
+          "canonical_value": "15:30",
+          "level": 3
+        }
+      ]
+    },
+    {
+      "sample_id": "l2-digits-phone",
+      "reference": "My account number is 4 7 2 9 1 8 3 0, and the phone number on file is 415-555-0192.",
+      "semantic_units": [
+        {
+          "id": "account-label",
+          "kind": "attribute",
+          "role": "field",
+          "text": "account number",
+          "start_char": 3,
+          "end_char": 17,
+          "canonical_value": "account number",
+          "level": 2
+        },
+        {
+          "id": "account",
+          "kind": "identifier",
+          "role": "account",
+          "text": "4 7 2 9 1 8 3 0",
+          "start_char": 21,
+          "end_char": 36,
+          "canonical_value": "47291830",
+          "level": 3,
+          "dash_optional": true
+        },
+        {
+          "id": "phone-label",
+          "kind": "attribute",
+          "role": "field",
+          "text": "phone number",
+          "start_char": 46,
+          "end_char": 58,
+          "canonical_value": "phone number",
+          "level": 2
+        },
+        {
+          "id": "phone",
+          "kind": "identifier",
+          "role": "phone",
+          "text": "415-555-0192",
+          "start_char": 70,
+          "end_char": 82,
+          "canonical_value": "415-555-0192",
+          "level": 3,
+          "dash_optional": true
+        }
+      ]
+    },
+    {
+      "sample_id": "l3-spelled-name",
+      "reference": "My name is Siobhan Okonkwo, that's S-I-O-B-H-A-N.",
+      "semantic_units": [
+        {
+          "id": "first-name",
+          "kind": "entity",
+          "role": "first_name",
+          "text": "Siobhan",
+          "start_char": 11,
+          "end_char": 18,
+          "canonical_value": "Siobhan",
+          "level": 3
+        },
+        {
+          "id": "last-name",
+          "kind": "entity",
+          "role": "last_name",
+          "text": "Okonkwo",
+          "start_char": 19,
+          "end_char": 26,
+          "canonical_value": "Okonkwo",
+          "level": 3
+        },
+        {
+          "id": "spelling",
+          "kind": "identifier",
+          "role": "spelling",
+          "text": "S-I-O-B-H-A-N",
+          "start_char": 35,
+          "end_char": 48,
+          "canonical_value": "SIOBHAN",
+          "level": 3,
+          "dash_optional": true
+        }
+      ]
+    },
+    {
+      "sample_id": "l4-address",
+      "reference": "I live at 1284 Wellington Avenue, apartment 6B, Sacramento, California, 95814.",
+      "semantic_units": [
+        {
+          "id": "street-number",
+          "kind": "identifier",
+          "role": "street_number",
+          "text": "1284",
+          "start_char": 10,
+          "end_char": 14,
+          "canonical_value": "1284",
+          "level": 3
+        },
+        {
+          "id": "street",
+          "kind": "entity",
+          "role": "street",
+          "text": "Wellington Avenue",
+          "start_char": 15,
+          "end_char": 32,
+          "canonical_value": "Wellington Avenue",
+          "level": 3,
+          "accepted_forms": [
+            "Wellington Ave"
+          ]
+        },
+        {
+          "id": "unit-label",
+          "kind": "attribute",
+          "role": "unit_type",
+          "text": "apartment",
+          "start_char": 34,
+          "end_char": 43,
+          "canonical_value": "apartment",
+          "level": 2,
+          "accepted_forms": [
+            "apt"
+          ]
+        },
+        {
+          "id": "unit",
+          "kind": "identifier",
+          "role": "unit",
+          "text": "6B",
+          "start_char": 44,
+          "end_char": 46,
+          "canonical_value": "6B",
+          "level": 3,
+          "dash_optional": true
+        },
+        {
+          "id": "city",
+          "kind": "entity",
+          "role": "city",
+          "text": "Sacramento",
+          "start_char": 48,
+          "end_char": 58,
+          "canonical_value": "Sacramento",
+          "level": 3
+        },
+        {
+          "id": "state",
+          "kind": "entity",
+          "role": "state",
+          "text": "California",
+          "start_char": 60,
+          "end_char": 70,
+          "canonical_value": "CA",
+          "level": 2,
+          "accepted_forms": [
+            "CA",
+            "Calif"
+          ]
+        },
+        {
+          "id": "zip",
+          "kind": "identifier",
+          "role": "zip",
+          "text": "95814",
+          "start_char": 72,
+          "end_char": 77,
+          "canonical_value": "95814",
+          "level": 3
+        }
+      ]
+    },
+    {
+      "sample_id": "l5-money-negation",
+      "reference": "I was charged two hundred forty-nine dollars and ninety-nine cents, but I only ordered one item, not two.",
+      "semantic_units": [
+        {
+          "id": "charged",
+          "kind": "action",
+          "role": "event",
+          "text": "charged",
+          "start_char": 6,
+          "end_char": 13,
+          "canonical_value": "charged",
+          "level": 3
+        },
+        {
+          "id": "amount",
+          "kind": "money",
+          "role": "amount",
+          "text": "two hundred forty-nine dollars and ninety-nine cents",
+          "start_char": 14,
+          "end_char": 66,
+          "canonical_value": {
+            "amount": "249.99",
+            "currency": "USD"
+          },
+          "level": 3
+        },
+        {
+          "id": "only",
+          "kind": "attribute",
+          "role": "restriction",
+          "text": "only",
+          "start_char": 74,
+          "end_char": 78,
+          "canonical_value": "only",
+          "level": 2
+        },
+        {
+          "id": "quantity",
+          "kind": "quantity",
+          "role": "ordered",
+          "text": "one item",
+          "start_char": 87,
+          "end_char": 95,
+          "canonical_value": 1,
+          "level": 3
+        },
+        {
+          "id": "not-two",
+          "kind": "polarity",
+          "role": "denied_quantity",
+          "text": "not two",
+          "start_char": 97,
+          "end_char": 104,
+          "canonical_value": "not 2",
+          "level": 3
+        }
+      ]
+    },
+    {
+      "sample_id": "l6-plain-request",
+      "reference": "Please cancel the extra subscription. I don't want it to renew next month.",
+      "semantic_units": [
+        {
+          "id": "cancel",
+          "kind": "action",
+          "role": "request",
+          "text": "cancel",
+          "start_char": 7,
+          "end_char": 13,
+          "canonical_value": "cancel",
+          "level": 3
+        },
+        {
+          "id": "subscription",
+          "kind": "entity",
+          "role": "target",
+          "text": "extra subscription",
+          "start_char": 18,
+          "end_char": 36,
+          "canonical_value": "extra subscription",
+          "level": 3
+        },
+        {
+          "id": "dont-want",
+          "kind": "polarity",
+          "role": "preference",
+          "text": "don't want",
+          "start_char": 40,
+          "end_char": 50,
+          "canonical_value": "do not want",
+          "level": 3
+        },
+        {
+          "id": "renew",
+          "kind": "action",
+          "role": "denied_action",
+          "text": "renew",
+          "start_char": 57,
+          "end_char": 62,
+          "canonical_value": "renew",
+          "level": 3
+        },
+        {
+          "id": "next-month",
+          "kind": "datetime",
+          "role": "when",
+          "text": "next month",
+          "start_char": 63,
+          "end_char": 73,
+          "canonical_value": "next month",
+          "level": 2
+        }
+      ]
+    },
+    {
+      "sample_id": "l7-alphanumeric-id",
+      "reference": "My confirmation code is K7Q-42ZB.",
+      "semantic_units": [
+        {
+          "id": "code-label",
+          "kind": "attribute",
+          "role": "field",
+          "text": "confirmation code",
+          "start_char": 3,
+          "end_char": 20,
+          "canonical_value": "confirmation code",
+          "level": 2
+        },
+        {
+          "id": "code",
+          "kind": "identifier",
+          "role": "code",
+          "text": "K7Q-42ZB",
+          "start_char": 24,
+          "end_char": 32,
+          "canonical_value": "K7Q-42ZB",
+          "level": 3,
+          "dash_optional": true
+        }
+      ]
+    }
+  ]
+}

@@ -42,10 +42,10 @@ def unit(
 
 def test_schema_identity_and_weighting() -> None:
     annotation = SemanticAnnotationSet(
-        schema_version="0.1-draft",
+        schema_version="0.2-draft",
         dataset_id="invented-set",
         dataset_identity="invented-v1",
-        normalizer_version="2",
+        normalizer_version="6",
         samples=[
             SemanticSampleAnnotation(
                 sample_id="sample", reference="hello", semantic_units=[unit("u", "hello", 0, 3)]
@@ -410,10 +410,10 @@ def test_annotation_set_rejects_duplicate_samples() -> None:
     )
     with pytest.raises(ValueError, match="sample_id values must be unique"):
         SemanticAnnotationSet(
-            schema_version="0.1-draft",
+            schema_version="0.2-draft",
             dataset_id="invented-set",
             dataset_identity="invented-v1",
-            normalizer_version="2",
+            normalizer_version="6",
             samples=[sample, sample],
         )
 
@@ -437,3 +437,59 @@ def test_annotation_rejects_text_that_does_not_match_reference_span() -> None:
 def test_invalid_duplicate_or_overlapping_spans_rejected(units: list[SemanticUnit]) -> None:
     with pytest.raises(ValueError):
         compute_semantic_wer("play jazz", "play jazz", units)
+
+
+@pytest.mark.parametrize(
+    ("hypothesis_value", "expected"),
+    [
+        ("0192", "correct"),
+        ("zero one nine two", "correct"),
+        ("192", "substituted"),
+    ],
+)
+def test_identifier_keeps_leading_zeros(hypothesis_value: str, expected: str) -> None:
+    identifier = unit("value", "0192", 6, 3, kind="identifier")
+    result = compute_semantic_wer("value 0192", f"value {hypothesis_value}", [identifier])
+    assert result.unit_scores[0].outcome == expected
+
+
+def test_identifier_keeps_a_written_letter_o() -> None:
+    identifier = unit("value", "S-I-O-N", 6, 3, kind="identifier")
+    identifier = identifier.model_copy(update={"dash_optional": True})
+    for hypothesis_value, expected in (("SION", "correct"), ("S I 0 N", "substituted")):
+        result = compute_semantic_wer("value S-I-O-N", f"value {hypothesis_value}", [identifier])
+        assert result.unit_scores[0].outcome == expected
+
+
+@pytest.mark.parametrize(
+    ("hypothesis_value", "dash_optional", "expected"),
+    [
+        ("A 7 B", True, "correct"),
+        ("A7B", True, "correct"),
+        ("A dash 7 dash B", True, "correct"),
+        ("A 7 C", True, "substituted"),
+        ("A 7 B", False, "substituted"),
+    ],
+)
+def test_dash_optional_identifiers_ignore_dashes(
+    hypothesis_value: str, dash_optional: bool, expected: str
+) -> None:
+    identifier = unit("value", "A-7-B", 6, 3, kind="identifier")
+    identifier = identifier.model_copy(update={"dash_optional": dash_optional})
+    result = compute_semantic_wer("value A-7-B", f"value {hypothesis_value}", [identifier])
+    assert result.unit_scores[0].outcome == expected
+
+
+def test_dash_optional_is_only_for_identifiers() -> None:
+    with pytest.raises(ValueError, match="dash_optional applies only to identifier units"):
+        SemanticUnit(
+            id="u",
+            kind="entity",
+            role="target",
+            text="A-7",
+            start_char=0,
+            end_char=3,
+            canonical_value="A-7",
+            level=3,
+            dash_optional=True,
+        )
