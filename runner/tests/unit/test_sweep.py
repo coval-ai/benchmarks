@@ -8,12 +8,14 @@ from __future__ import annotations
 import wave
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader, NumberDataPoint
+from pydantic import SecretStr
 from pytest_postgresql.factories import postgresql
 from structlog.testing import capture_logs
 
@@ -21,6 +23,7 @@ from coval_bench import telemetry
 from coval_bench.config import Settings
 from coval_bench.db.model_lock import model_claim
 from coval_bench.db.registry_store import NewModel, RegistryStore
+from coval_bench.db.sweep_store import Score, store_scores
 from coval_bench.providers.base import TranscriptionResult, TTSResult
 from coval_bench.registries import Benchmark, Gender, Metric, Source, Voice
 from coval_bench.runner import sweep
@@ -28,7 +31,7 @@ from tests.unit.conftest import apply_migrations, open_pool
 
 pg_conn = postgresql("pg_proc")
 
-_SETTINGS = cast(Settings, SimpleNamespace())
+_SETTINGS = cast(Settings, SimpleNamespace(typesafe_api_key=None))
 _ONLY = frozenset({"acme/fast-1"})
 
 
@@ -318,12 +321,12 @@ async def test_a_clean_transcript_is_scored_and_a_failed_call_is_not(
            ORDER BY w.dataset_id, r.sample_id, s.metric""",
     )
     assert scores == [
-        ("ds-1", "s1", "STT_TTS_CER", "5", 0, 11),
-        ("ds-1", "s1", "WER", "5", 0, 2),
-        ("ds-1", "s2", "STT_TTS_CER", "5", 6, 11),
-        ("ds-1", "s2", "WER", "5", 1, 2),
-        ("ds-2", "s2", "STT_TTS_CER", "5", 0, 11),
-        ("ds-2", "s2", "WER", "5", 0, 2),
+        ("ds-1", "s1", "STT_TTS_CER", "6", 0, 11),
+        ("ds-1", "s1", "WER", "6", 0, 2),
+        ("ds-1", "s2", "STT_TTS_CER", "6", 6, 11),
+        ("ds-1", "s2", "WER", "6", 1, 2),
+        ("ds-2", "s2", "STT_TTS_CER", "6", 0, 11),
+        ("ds-2", "s2", "WER", "6", 0, 2),
     ]
 
 
@@ -344,7 +347,8 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
             lambda n: ("hello world", "hello")[n - 1],
         )
         await _run()
-        monkeypatch.setattr(sweep, "NORM_VERSION", "6")
+        for metric, scorer in list(sweep._SCORERS.items()):
+            monkeypatch.setitem(sweep._SCORERS, metric, replace(scorer, version="7"))
         await _run()
         after_named = _query(pg_conn, scores)
         for _ in range(2):
@@ -354,17 +358,17 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
 
     assert calls == [1, 2]
     assert after_named == [
-        ("s1", "WER", "5", 0, 2),
-        ("s1", "STT_TTS_CER", "5", 0, 11),
-        ("s2", "WER", "5", 1, 2),
-        ("s2", "STT_TTS_CER", "5", 6, 11),
+        ("s1", "WER", "6", 0, 2),
+        ("s1", "STT_TTS_CER", "6", 0, 11),
+        ("s2", "WER", "6", 1, 2),
+        ("s2", "STT_TTS_CER", "6", 6, 11),
     ]
     assert _query(pg_conn, scores) == [
         *after_named,
-        ("s1", "WER", "6", 0, 2),
-        ("s2", "WER", "6", 1, 2),
-        ("s1", "STT_TTS_CER", "6", 0, 11),
-        ("s2", "STT_TTS_CER", "6", 6, 11),
+        ("s1", "WER", "7", 0, 2),
+        ("s2", "WER", "7", 1, 2),
+        ("s1", "STT_TTS_CER", "7", 0, 11),
+        ("s2", "STT_TTS_CER", "7", 6, 11),
     ]
 
 
@@ -426,6 +430,126 @@ async def test_a_metric_is_scored_only_while_it_is_collected(
     assert _query(pg_conn, scores) == [("s1", "WER", 0, 2), ("s2", "WER", 0, 2)]
 
 
+async def test_a_backfill_out_of_time_is_left_for_the_next_run(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scores = """SELECT r.sample_id, s.errors, s.reference_units
+                FROM benchmarks_v2.sweep_scores s
+                JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+                WHERE s.metric = 'STT_TTS_CER'
+                ORDER BY r.sample_id"""
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"})
+        monkeypatch.setattr(sweep, "_RESCORE_BATCH", 1)
+        await _run()
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
+        pg_conn.commit()
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=0)
+        out_of_time = _query(pg_conn, scores)
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert out_of_time == []
+    assert _query(pg_conn, scores) == [("s1", 0, 11), ("s2", 0, 11)]
+
+
+async def test_judgejev_backfills_stored_transcripts_until_the_run_is_out_of_time(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Jev:
+        def __init__(self, api_key: str) -> None: ...
+
+        async def __aenter__(self) -> Jev:
+            return self
+
+        async def __aexit__(self, *_: object) -> None: ...
+
+        async def system_one(self, **_: Any) -> Any:
+            return SimpleNamespace(nouls={"c0": SimpleNamespace(noul=0.25)})
+
+    scores = """SELECT r.sample_id, s.metric_version, s.errors, s.reference_units
+                FROM benchmarks_v2.sweep_scores s
+                JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+                WHERE s.metric = 'JudgeJev'
+                ORDER BY r.sample_id"""
+    keyed = cast(Settings, SimpleNamespace(typesafe_api_key=SecretStr("k")))
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(
+            monkeypatch,
+            tmp_path,
+            pool,
+            {"ds-1": "1.0.0"},
+            lambda n: ("hello world", "hello there")[n - 1],
+        )
+        monkeypatch.setattr(sweep, "AsyncTypeSafeClient", Jev)
+        pg_conn.execute("UPDATE benchmarks_v2.metrics SET collected = false")
+        pg_conn.commit()
+        await _run()
+        pg_conn.execute("UPDATE benchmarks_v2.metrics SET collected = true WHERE code = 'JudgeJev'")
+        pg_conn.commit()
+        await sweep.run_sweeps(settings=keyed, kind="stt", max_minutes=0)
+        out_of_time = _query(pg_conn, scores)
+        await sweep.run_sweeps(settings=keyed, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert out_of_time == []
+    assert _query(pg_conn, scores) == [
+        ("s1", "6/jev-1.14.0/1", 0, 2),
+        ("s2", "6/jev-1.14.0/1", 0.25, 2),
+    ]
+
+
+async def test_a_backfill_another_run_has_claimed_is_left_to_that_run(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scores = "SELECT count(*) FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'"
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"})
+        await _run()
+        pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
+        pg_conn.commit()
+        async with model_claim(pool, "sweep_rescore:stt"):
+            await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+            while_claimed = _query(pg_conn, scores)
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
+    finally:
+        await pool.close()
+
+    assert while_claimed == [(0,)]
+    assert _query(pg_conn, scores) == [(2,)]
+
+
+async def test_a_score_that_is_already_stored_does_not_lose_the_rest_of_its_batch(
+    pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pool = await _pool_with_model(pg_conn)
+    try:
+        _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"})
+        await _run()
+        pg_conn.execute(
+            """DELETE FROM benchmarks_v2.sweep_scores s USING benchmarks_v2.sweep_results r
+               WHERE r.id = s.sweep_result_id AND s.metric = 'WER' AND r.sample_id = 's2'"""
+        )
+        pg_conn.commit()
+        ids = dict(_query(pg_conn, "SELECT sample_id, id FROM benchmarks_v2.sweep_results"))
+        late = Score(metric="WER", metric_version="6", errors=1, reference_units=2)
+        await store_scores(pool, [(ids["s1"], late), (ids["s2"], late)])
+    finally:
+        await pool.close()
+
+    assert _query(
+        pg_conn,
+        """SELECT r.sample_id, s.errors FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           WHERE s.metric = 'WER' ORDER BY r.sample_id""",
+    ) == [("s1", 0), ("s2", 1)]
+
+
 async def test_a_scheduled_run_leaves_an_older_model_versions_transcripts_unscored(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -436,23 +560,30 @@ async def test_a_scheduled_run_leaves_an_older_model_versions_transcripts_unscor
         pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
         pg_conn.execute("UPDATE benchmarks_v2.models SET version = 2 WHERE provider = 'acme'")
         pg_conn.commit()
-        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=0)
+        await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
     finally:
         await pool.close()
 
-    assert _query(pg_conn, "SELECT DISTINCT metric FROM benchmarks_v2.sweep_scores") == [("WER",)]
+    assert _query(
+        pg_conn,
+        """SELECT DISTINCT s.metric
+           FROM benchmarks_v2.sweep_scores s
+           JOIN benchmarks_v2.sweep_results r ON r.id = s.sweep_result_id
+           JOIN benchmarks_v2.sweeps w ON w.id = r.sweep_id
+           WHERE w.model_version = 1""",
+    ) == [("WER",)]
 
 
 async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def counts(reference: str, transcript: str) -> tuple[int, int]:
+    async def counts(reference: str, transcript: str) -> tuple[float, int]:
         raise ValueError("unscoreable")
 
     pool = await _pool_with_model(pg_conn)
     try:
         _wire(monkeypatch, tmp_path, pool, {"ds-1": "1.0.0"}, lambda n: "hello world")
-        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, counts)
+        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, sweep.Scorer("5", counts))
         summary = await _run()
     finally:
         await pool.close()
@@ -470,7 +601,7 @@ async def test_a_metric_that_fails_to_score_leaves_the_items_other_scores(
 async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
     pg_conn: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def counts(reference: str, transcript: str) -> tuple[int, int]:
+    async def counts(reference: str, transcript: str) -> tuple[float, int]:
         if transcript == "hello":
             raise ValueError("unscoreable")
         return 0, 11
@@ -487,7 +618,7 @@ async def test_a_stored_transcript_that_fails_to_score_does_not_stop_the_rest(
         await _run()
         pg_conn.execute("DELETE FROM benchmarks_v2.sweep_scores WHERE metric = 'STT_TTS_CER'")
         pg_conn.commit()
-        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, counts)
+        monkeypatch.setitem(sweep._SCORERS, Metric.STT_TTS_CER, sweep.Scorer("5", counts))
         await sweep.run_sweeps(settings=_SETTINGS, kind="stt", max_minutes=1)
     finally:
         await pool.close()

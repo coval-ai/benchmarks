@@ -29,7 +29,12 @@ NAMES = metric_names(
         "workflow-bank": {
             "v1": {
                 "test_set_id": "TS1",
-                "metric_ids": {"latency": "m-latency", "judge": "m-judge", "new": "m-new"},
+                "metric_ids": {
+                    "latency": "m-latency",
+                    "corral_turn_latency": "m-corral",
+                    "judge": "m-judge",
+                    "new": "m-new",
+                },
             }
         },
         "interruption-yield": {
@@ -237,6 +242,28 @@ async def test_an_error_rate_fraction_is_stored_as_a_percentage(
     )
 
     assert state == ([("sim-1", "CharacterErrorRate", 25.0, "gpt-realtime-2")], [])
+
+
+async def test_corral_and_coval_latency_are_stored_side_by_side(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "workflow-bank.v1",
+        NOW - timedelta(hours=2),
+        [
+            {"metric_id": "m-latency", "value": 1.2, "status": "COMPLETED"},
+            {"metric_id": "m-corral", "value": 954.26, "status": "COMPLETED"},
+        ],
+    )
+
+    assert state == (
+        [
+            ("sim-1", "CorralTurnLatency", 954.3, "gpt-realtime-2"),
+            ("sim-1", "V2V", 1200.0, "gpt-realtime-2"),
+        ],
+        [],
+    )
 
 
 async def test_a_skipped_metric_or_an_unknown_verdict_does_not_hold_the_simulation(

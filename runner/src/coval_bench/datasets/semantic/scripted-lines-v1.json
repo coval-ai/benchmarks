@@ -2,7 +2,7 @@
   "schema_version": "0.2-draft",
   "dataset_id": "scripted-lines",
   "dataset_identity": "scripted-lines-v1",
-  "normalizer_version": "5",
+  "normalizer_version": "6",
   "samples": [
     {
       "sample_id": "l1-date-time",

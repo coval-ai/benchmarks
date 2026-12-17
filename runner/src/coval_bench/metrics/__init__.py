@@ -3,6 +3,7 @@
 """Public API for coval_bench metrics."""
 
 from coval_bench.metrics.cer import CERResult, compute_cer
+from coval_bench.metrics.judgejev import compute_judgejev
 from coval_bench.metrics.semantic_wer import (
     LEVEL_WEIGHTS,
     SEMANTIC_WER_VERSION,
@@ -29,6 +30,7 @@ __all__ = [
     "CERResult",
     "WERResult",
     "compute_cer",
+    "compute_judgejev",
     "compute_wer",
     "normalize_text",
     "compute_ttfa",

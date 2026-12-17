@@ -5,7 +5,7 @@
 
 The only STT provider here that needs an HTTP step before streaming: a POST to
 /v2/live returns a pre-authorized WebSocket URL, so auth rides the POST, not the
-socket. Solaria-3 runs on Gladia Connect, a separate host with its own keys.
+socket. Both models are on the US host; Solaria-3 is Gladia Connect and has its own key.
 """
 
 from __future__ import annotations
@@ -23,8 +23,7 @@ from coval_bench.config import Settings
 from coval_bench.providers.base import TranscriptionResult
 from coval_bench.providers.stt._streaming import Transcription, WebSocketSTTProvider
 
-_CLOUD_URL = "https://api.gladia.io"
-_CONNECT_URL = "https://eu.api.gladia.io"
+_BASE_URL = "https://us.api.gladia.io"
 _ENDPOINTING_S = 0.05  # Gladia's accepted floor
 _INIT_TIMEOUT_S = 10.0
 _LOOKUP_ATTEMPTS = 3
@@ -41,7 +40,6 @@ class GladiaSTTProvider(WebSocketSTTProvider):
     def __init__(self, settings: Settings, model: str = "solaria-1") -> None:
         super().__init__(settings, model)
         self._uses_connect = model.startswith("solaria-3")
-        self._base_url = _CONNECT_URL if self._uses_connect else _CLOUD_URL
         self._api_key = self._require_secret(
             "gladia_connect_api_key" if self._uses_connect else "gladia_api_key"
         )
@@ -63,7 +61,7 @@ class GladiaSTTProvider(WebSocketSTTProvider):
         }
         async with httpx.AsyncClient(timeout=_INIT_TIMEOUT_S) as client:
             resp = await client.post(
-                f"{self._base_url}/v2/live", headers=self._auth_headers(), json=config
+                f"{_BASE_URL}/v2/live", headers=self._auth_headers(), json=config
             )
         if resp.status_code >= 400:
             raise RuntimeError(
@@ -106,7 +104,7 @@ class GladiaSTTProvider(WebSocketSTTProvider):
                     if attempt:
                         await asyncio.sleep(_LOOKUP_RETRY_S)
                     resp = await client.get(
-                        f"{self._base_url}/v2/live/{session_id}", headers=self._auth_headers()
+                        f"{_BASE_URL}/v2/live/{session_id}", headers=self._auth_headers()
                     )
                     if resp.status_code >= 400:
                         return (

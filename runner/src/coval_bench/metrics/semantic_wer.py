@@ -162,7 +162,7 @@ class SemanticWERResult(BaseModel):
     unit_scores: list[SemanticUnitScore]
     wer: WERResult
     semantic_wer_version: Literal["0.2-draft"] = SEMANTIC_WER_VERSION
-    norm_version: Literal["5"] = NORM_VERSION
+    norm_version: Literal["6"] = NORM_VERSION
 
     def normalized_value_rows(self) -> list[SemanticValueRow]:
         """Return sufficient statistics for one benchmark observation."""
@@ -253,7 +253,7 @@ class SemanticWERAggregate(BaseModel):
     utterances: int
     outcome_counts_by_kind: dict[str, dict[str, int]]
     semantic_wer_version: Literal["0.2-draft"] = SEMANTIC_WER_VERSION
-    norm_version: Literal["5"] = NORM_VERSION
+    norm_version: Literal["6"] = NORM_VERSION
 
     def normalized_value_rows(self) -> list[SemanticValueRow]:
         """Return pooled values without exposing per-sample ratios as aggregates."""
@@ -315,7 +315,7 @@ class SemanticAnnotationSet(BaseModel):
     schema_version: Literal["0.2-draft"]
     dataset_id: str = Field(min_length=1)
     dataset_identity: str = Field(min_length=1)
-    normalizer_version: Literal["5"]
+    normalizer_version: Literal["6"]
     samples: list[SemanticSampleAnnotation] = Field(min_length=1)
 
     @model_validator(mode="after")

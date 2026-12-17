@@ -30,6 +30,7 @@ def test_metric_values_match_stored_strings() -> None:
         "RTF",
         "AudioToFinal",
         "V2V",
+        "CorralTurnLatency",
         "InstructionFollowing",
         "InterruptionRate",
         "CallLength",
@@ -41,6 +42,7 @@ def test_metric_values_match_stored_strings() -> None:
         "InterruptionYielded",
         "BackchannelContinued",
         "STT_TTS_CER",
+        "JudgeJev",
     }
 
 
@@ -56,11 +58,13 @@ def test_units_match_stored_strings() -> None:
         Metric.RTF: "ratio",
         Metric.AUDIO_TO_FINAL: "seconds",
         Metric.V2V: "milliseconds",
+        Metric.CORRAL_TURN_LATENCY: "milliseconds",
         Metric.INSTRUCTION_FOLLOWING: "percent",
         Metric.INTERRUPTION_RATE: "per_minute",
         Metric.CALL_LENGTH: "seconds",
         Metric.EXPECTED_BEHAVIOR_ADHERENCE: "percent",
         Metric.WORKFLOW_ADHERENCE: "percent",
+        Metric.JUDGE_JEV: "percent",
         Metric.CHARACTER_ERROR_RATE: "percent",
         Metric.TOOL_CALL_COUNT: "count",
         Metric.INTERRUPTION_CUE_LANDED: "count",
@@ -79,6 +83,7 @@ def test_benchmark_coverage() -> None:
         assert METRIC_SPECS[metric].benchmarks == {Benchmark.STT}
     assert METRIC_SPECS[Metric.TTFT].benchmarks == {Benchmark.STT, Benchmark.LLM}
     assert METRIC_SPECS[Metric.V2V].benchmarks == {Benchmark.S2S}
+    assert METRIC_SPECS[Metric.CORRAL_TURN_LATENCY].benchmarks == {Benchmark.S2S}
     assert METRIC_SPECS[Metric.INSTRUCTION_FOLLOWING].benchmarks == {Benchmark.S2S, Benchmark.LLM}
     assert METRIC_SPECS[Metric.EXPECTED_BEHAVIOR_ADHERENCE].benchmarks == {Benchmark.S2S}
     assert METRIC_SPECS[Metric.WORKFLOW_ADHERENCE].benchmarks == {Benchmark.S2S}
@@ -136,14 +141,17 @@ def test_headline_metrics_come_from_the_specs() -> None:
         Metric.RTF,
         Metric.AUDIO_TO_FINAL,
         Metric.STT_TTS_CER,
+        Metric.JUDGE_JEV,
     }
     assert set(headline_metrics(Benchmark.TTS)) == {
         Metric.WER,
         Metric.TTFA,
         Metric.STT_TTS_CER,
+        Metric.JUDGE_JEV,
     }
     assert {m for m, spec in METRIC_SPECS.items() if spec.scored_from_text} == {
         Metric.WER,
+        Metric.JUDGE_JEV,
         Metric.CHARACTER_ERROR_RATE,
         Metric.STT_TTS_CER,
     }
@@ -161,7 +169,7 @@ def test_a_dependent_metric_is_scored_only_while_its_parent_is_on() -> None:
 
 
 def test_an_unregistered_code_keeps_its_own_flag() -> None:
-    assert active_metrics({"JudgeJev"}) == {"JudgeJev"}
+    assert active_metrics({"SemDistMiniLM"}) == {"SemDistMiniLM"}
 
 
 def test_a_child_cannot_be_turned_on_while_its_parent_is_off() -> None:
@@ -176,5 +184,5 @@ def test_a_child_cannot_be_turned_on_while_its_parent_is_off() -> None:
 
 def test_a_retired_or_unknown_metric_cannot_be_switched() -> None:
     assert toggle_error("WER", False, {"WER"}) is None
-    for code in ("InterruptionRate", "ExpectedBehaviorAdherence", "JudgeJev"):
+    for code in ("InterruptionRate", "ExpectedBehaviorAdherence"):
         assert toggle_error(code, False, {code}) is not None

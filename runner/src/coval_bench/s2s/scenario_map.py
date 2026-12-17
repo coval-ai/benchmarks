@@ -45,6 +45,9 @@ _HARNESS_METRICS = {
     "yielded": Metric.INTERRUPTION_YIELDED,
     "continued": Metric.BACKCHANNEL_CONTINUED,
 }
+# Scores Coval reads from the traces Corral sends, so only a call Corral starts has them.
+# The queued fetch stores them; the scheduled fetch never lists them. Corral's next goes here.
+_CORRAL_METRICS = {"corral_turn_latency": Metric.CORRAL_TURN_LATENCY}
 
 # Coval ids go into run filters as agent_id="…", so quotes or spaces must never pass.
 _CovalId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+$")]
@@ -268,7 +271,12 @@ def daily_metrics(scenario: _ScenarioVersion) -> dict[str, tuple[Metric, str]]:
 def metric_codes(test_set: str) -> dict[str, Metric]:
     """Our metric for each name ``test_set`` (``name.version``) can list, where we store one."""
     judge = ADHERENCE_SLUGS.get(test_set.rpartition(".")[0])
-    return {**_PLATFORM_METRICS, **_HARNESS_METRICS, **({"judge": judge} if judge else {})}
+    return {
+        **_PLATFORM_METRICS,
+        **_HARNESS_METRICS,
+        **_CORRAL_METRICS,
+        **({"judge": judge} if judge else {}),
+    }
 
 
 def with_scenario_map(settings: Settings) -> Settings:

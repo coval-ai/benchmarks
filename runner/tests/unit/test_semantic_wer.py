@@ -45,7 +45,7 @@ def test_schema_identity_and_weighting() -> None:
         schema_version="0.2-draft",
         dataset_id="invented-set",
         dataset_identity="invented-v1",
-        normalizer_version="5",
+        normalizer_version="6",
         samples=[
             SemanticSampleAnnotation(
                 sample_id="sample", reference="hello", semantic_units=[unit("u", "hello", 0, 3)]
@@ -413,7 +413,7 @@ def test_annotation_set_rejects_duplicate_samples() -> None:
             schema_version="0.2-draft",
             dataset_id="invented-set",
             dataset_identity="invented-v1",
-            normalizer_version="5",
+            normalizer_version="6",
             samples=[sample, sample],
         )
 
