@@ -32,6 +32,7 @@ class Metric(StrEnum):
     RTF = "RTF"
     AUDIO_TO_FINAL = "AudioToFinal"
     V2V = "V2V"
+    CORRAL_TURN_LATENCY = "CorralTurnLatency"
     INSTRUCTION_FOLLOWING = "InstructionFollowing"
     INTERRUPTION_RATE = "InterruptionRate"
     CALL_LENGTH = "CallLength"
@@ -43,6 +44,7 @@ class Metric(StrEnum):
     INTERRUPTION_CUE_LANDED = "InterruptionCueLanded"
     INTERRUPTION_YIELDED = "InterruptionYielded"
     BACKCHANNEL_CONTINUED = "BackchannelContinued"
+    JUDGE_JEV = "JudgeJev"
 
 
 class MetricDirection(StrEnum):
@@ -174,6 +176,13 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         decimals=0,
         benchmarks=frozenset({Benchmark.S2S}),
     ),
+    Metric.CORRAL_TURN_LATENCY: MetricSpec(
+        display_name="Corral Turn Latency",
+        units="milliseconds",
+        direction=MetricDirection.LOWER_IS_BETTER,
+        decimals=0,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
     Metric.INSTRUCTION_FOLLOWING: MetricSpec(
         display_name="Instruction Adherence",
         # Per-conversation pass stored as 100.0 (YES) / 0.0 (NO); the aggregate
@@ -264,6 +273,14 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         benchmarks=frozenset({Benchmark.S2S}),
         depends_on=Metric.INTERRUPTION_CUE_LANDED,
     ),
+    Metric.JUDGE_JEV: MetricSpec(
+        display_name="JudgeJev",
+        units="percent",
+        direction=MetricDirection.LOWER_IS_BETTER,
+        decimals=1,
+        benchmarks=frozenset({Benchmark.STT, Benchmark.TTS}),
+        scored_from_text=True,
+    ),
 }
 
 if METRIC_SPECS.keys() != set(Metric):
@@ -353,6 +370,7 @@ METRIC_VALUE_CONTRACTS: dict[tuple[Metric, str], MetricValueContract] = {
         Metric.RTF,
         Metric.AUDIO_TO_FINAL,
         Metric.V2V,
+        Metric.CORRAL_TURN_LATENCY,
         Metric.INSTRUCTION_FOLLOWING,
         Metric.INTERRUPTION_RATE,
         Metric.CALL_LENGTH,
@@ -374,6 +392,17 @@ METRIC_VALUE_CONTRACTS[(Metric.CHARACTER_ERROR_RATE, "v1")] = MetricValueContrac
         MetricValueDefinition(key="reference_chars", unit="count", minimum=0.0, required=False),
     ),
     optional_all_or_none=(frozenset({"error_chars", "reference_chars"}),),
+)
+METRIC_VALUE_CONTRACTS[(Metric.JUDGE_JEV, "v1")] = MetricValueContract(
+    metric=Metric.JUDGE_JEV,
+    version="v1",
+    values=(
+        _primary(Metric.JUDGE_JEV),
+        MetricValueDefinition(key="weighted_errors", unit="count", minimum=0.0, required=False),
+        MetricValueDefinition(key="cutoff_errors", unit="count", minimum=0.0, required=False),
+        MetricValueDefinition(key="reference_words", unit="count", minimum=0.0, required=False),
+    ),
+    optional_all_or_none=(frozenset({"weighted_errors", "cutoff_errors", "reference_words"}),),
 )
 METRIC_VALUE_CONTRACTS[(Metric.WER, "v1")] = MetricValueContract(
     metric=Metric.WER,

@@ -53,7 +53,7 @@ async def _run(
     connect = MagicMock(return_value=cm)
     with (
         patch(
-            "coval_bench.providers.stt.krisp.httpx.AsyncClient",
+            "coval_bench.providers._krisp.httpx.AsyncClient",
             return_value=_http_client(token_response or _token_ok()),
         ),
         patch("coval_bench.providers.stt.krisp.ws_client.connect", connect),
