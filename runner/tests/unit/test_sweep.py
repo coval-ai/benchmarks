@@ -321,12 +321,12 @@ async def test_a_clean_transcript_is_scored_and_a_failed_call_is_not(
            ORDER BY w.dataset_id, r.sample_id, s.metric""",
     )
     assert scores == [
-        ("ds-1", "s1", "STT_TTS_CER", "5", 0, 11),
-        ("ds-1", "s1", "WER", "5", 0, 2),
-        ("ds-1", "s2", "STT_TTS_CER", "5", 6, 11),
-        ("ds-1", "s2", "WER", "5", 1, 2),
-        ("ds-2", "s2", "STT_TTS_CER", "5", 0, 11),
-        ("ds-2", "s2", "WER", "5", 0, 2),
+        ("ds-1", "s1", "STT_TTS_CER", "6", 0, 11),
+        ("ds-1", "s1", "WER", "6", 0, 2),
+        ("ds-1", "s2", "STT_TTS_CER", "6", 6, 11),
+        ("ds-1", "s2", "WER", "6", 1, 2),
+        ("ds-2", "s2", "STT_TTS_CER", "6", 0, 11),
+        ("ds-2", "s2", "WER", "6", 0, 2),
     ]
 
 
@@ -348,7 +348,7 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
         )
         await _run()
         for metric, scorer in list(sweep._SCORERS.items()):
-            monkeypatch.setitem(sweep._SCORERS, metric, replace(scorer, version="6"))
+            monkeypatch.setitem(sweep._SCORERS, metric, replace(scorer, version="7"))
         await _run()
         after_named = _query(pg_conn, scores)
         for _ in range(2):
@@ -358,17 +358,17 @@ async def test_a_scheduled_run_scores_stored_transcripts_again_at_a_new_norm_ver
 
     assert calls == [1, 2]
     assert after_named == [
-        ("s1", "WER", "5", 0, 2),
-        ("s1", "STT_TTS_CER", "5", 0, 11),
-        ("s2", "WER", "5", 1, 2),
-        ("s2", "STT_TTS_CER", "5", 6, 11),
+        ("s1", "WER", "6", 0, 2),
+        ("s1", "STT_TTS_CER", "6", 0, 11),
+        ("s2", "WER", "6", 1, 2),
+        ("s2", "STT_TTS_CER", "6", 6, 11),
     ]
     assert _query(pg_conn, scores) == [
         *after_named,
-        ("s1", "WER", "6", 0, 2),
-        ("s2", "WER", "6", 1, 2),
-        ("s1", "STT_TTS_CER", "6", 0, 11),
-        ("s2", "STT_TTS_CER", "6", 6, 11),
+        ("s1", "WER", "7", 0, 2),
+        ("s2", "WER", "7", 1, 2),
+        ("s1", "STT_TTS_CER", "7", 0, 11),
+        ("s2", "STT_TTS_CER", "7", 6, 11),
     ]
 
 
@@ -498,8 +498,8 @@ async def test_judgejev_backfills_stored_transcripts_until_the_run_is_out_of_tim
 
     assert out_of_time == []
     assert _query(pg_conn, scores) == [
-        ("s1", "5/jev-1.14.0/1", 0, 2),
-        ("s2", "5/jev-1.14.0/1", 0.25, 2),
+        ("s1", "6/jev-1.14.0/1", 0, 2),
+        ("s2", "6/jev-1.14.0/1", 0.25, 2),
     ]
 
 
@@ -537,7 +537,7 @@ async def test_a_score_that_is_already_stored_does_not_lose_the_rest_of_its_batc
         )
         pg_conn.commit()
         ids = dict(_query(pg_conn, "SELECT sample_id, id FROM benchmarks_v2.sweep_results"))
-        late = Score(metric="WER", metric_version="5", errors=1, reference_units=2)
+        late = Score(metric="WER", metric_version="6", errors=1, reference_units=2)
         await store_scores(pool, [(ids["s1"], late), (ids["s2"], late)])
     finally:
         await pool.close()

@@ -145,25 +145,50 @@ version we're saying the model changed, and it gets fresh sweeps.
 ## WER normalization
 
 Before we compute WER we run the reference and the model's output through the
-same normalization. It's `whisper_normalizer`'s `EnglishTextNormalizer`,
-wrapped by `normalize_text` in `runner/src/coval_bench/metrics/wer.py`. It
-treats spoken and written numbers, dates, currency and percentages as the same
-thing, expands contractions, drops filler words, maps British spellings to
-American, and strips diacritics and punctuation. A possessive `'s` just drops
+same normalization, `normalize_text` in
+`runner/src/coval_bench/metrics/wer.py`. It's built on Whisper's
+`EnglishTextNormalizer`, copied from `whisper_normalizer` 1.0.1 into
+`runner/src/coval_bench/metrics/english_normalizer.py` so we can fix its rules
+in place and no library release can change our scores. It treats spoken and
+written numbers, dates, currency and percentages as the same thing, expands
+contractions, drops filler words, maps British spellings to American, and
+strips diacritics and punctuation. A possessive `'s` just drops
 its apostrophe. `'s` only becomes "is" after a pronoun-like word (`it's`,
 `that's`), so `John's going` won't match a reference that says `John is going`.
 
-`normalize_text` adds a few rules on top:
+Our copy changes or adds a few rules:
 
 - Ellipses and other punctuation-only tokens never count as words.
 - Words inside parentheses are kept.
 - Initialisms lose their periods, so `U.S.` and `US` match.
 - Clock times normalize the way you'd say them (`9:40` and `nine forty`).
 - Digits followed by a spelled-out number stay two numbers.
+- Leading zeros stay (`0042` isn't `42`), except on a clock-time hour, so
+  `08:00` and `8:00` match. Whisper's normalizer drops them on written digits
+  but keeps them on spoken ones (`zero zero four two`), so the two forms used
+  not to match.
+- A lone `O` reads as zero only when a number is next to it (`oh five`,
+  `O 1 9 2`). Otherwise it stays a letter, so a spelled `S-I-O-B-H-A-N` keeps
+  its O.
+- A written phone number (`415-555-0192`, `(714) 555-6789`, `555-0192`) is
+  joined into one number, which is what the spoken digits turn into.
+- Single digits written apart are joined the same way, so `4 0 5`, `4 O 5`,
+  `four oh five` and `405` all match.
+- A comma between numbers keeps them apart (`fifteen, nineteen forty` is
+  `15 1940`, not `151940`), and so does every comma in a list ending in `and`
+  or `or` (`one, two, and three`). Single digits read out with commas
+  (`four, oh, five`) still join into one number.
+- `St` and `Dr` after a street name (`Main St`, `123 Oak Dr`) read as `street`
+  and `drive`. Before a name (`St. Louis`, `Dr. Smith`) they stay `saint` and
+  `doctor`.
+- `mm` after a number means millimeters and is kept. Elsewhere it's a filler
+  and dropped.
 - A small table of equivalent spellings (`ok` and `okay`, `team work` and
-  `teamwork`) is applied last.
+  `teamwork`, `ave` and `avenue`) is applied last.
 
-The normalization has a version, `wer.NORM_VERSION`, currently `"5"`. We bump
+These rules make our WER differ from plain Whisper WER on those tokens.
+
+The normalization has a version, `wer.NORM_VERSION`, currently `"6"`. We bump
 it whenever the behaviour changes. It's stored with every score and the API
 returns it as `metric_version`. After a bump, the next scheduled sweep run
 scores the transcripts we already have again, so no model stays on the old
@@ -192,9 +217,9 @@ end-of-speech detection.
 
 ## Libraries
 
-Edit distance comes from `jiwer` and normalization comes from
-`whisper-normalizer`. Both are pinned in `runner/uv.lock`, currently `jiwer`
-4.0.0 and `whisper-normalizer` 0.1.12.
+Edit distance comes from `jiwer`, pinned in `runner/uv.lock` (currently
+4.0.0). Normalization is our own copy of `whisper-normalizer` 1.0.1's English
+normalizer, so it only changes when we change it.
 
 ## Running it yourself
 

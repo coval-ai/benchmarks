@@ -97,6 +97,9 @@ _NORMALIZATION: list[tuple[str, str]] = [
     ("", ""),
     ("two fifteen pm", "215 pm"),
     ("2:15 PM", "215 pm"),
+    ("3:30pm", "330 pm"),
+    ("9:45AM", "945 am"),
+    ("3:00pm", "3 pm"),
     ("THE KING'S EARS", "the kings ears"),
     ("someone's at the door", "someone is at the door"),
     ("it’s three o’clock", "it is 3"),
@@ -139,8 +142,8 @@ def test_wer_percentage_approx() -> None:
 
 
 def test_norm_version() -> None:
-    assert NORM_VERSION == "5"
-    assert compute_wer("hello", "hello").norm_version == "5"
+    assert NORM_VERSION == "6"
+    assert compute_wer("hello", "hello").norm_version == "6"
 
 
 @pytest.mark.parametrize(
@@ -162,6 +165,122 @@ def test_norm_version() -> None:
 )
 def test_formatting_variants_score_zero(ref: str, hyp: str) -> None:
     assert compute_wer(ref, hyp).wer == 0.0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("415-555-0192", "4155550192"),
+        ("account 0042", "account 0042"),
+        ("S-I-O-B-H-A-N", "s i o b h a n"),
+        ("the e o b and the p o s", "the e o b and the p o s"),
+        ("O 1 9 2", "0192"),
+        ("oh five", "05"),
+        ("double o seven", "007"),
+        ("08:00 AM", "8 am"),
+        ("0.5 percent", "0.5%"),
+        ("O.R.D. 24589", "ord 24589"),
+        ("Assunção", "assuncao"),
+        ("Mr. O'Connor", "mister o connor"),
+        ("five o'clock", "5"),
+        ("O4 passes", "0 4 passes"),
+        ("unit 007 Rd", "unit 007 road"),
+        ("the 4th and 5 th", "the 4th and 5th"),
+        ("a 5 mm screw", "a 5 mm screw"),
+        ("mm I see", "i see"),
+        ("one, two, and three", "one 2 and 3"),
+        ("room 5 twenty", "room 5 20"),
+        ("00:15am", "15 am"),
+    ],
+)
+def test_leading_zeros_and_letter_o(text: str, expected: str) -> None:
+    assert normalize_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("ref", "hyp", "expected_wer"),
+    [
+        ("code 0192", "code 192", 0.5),
+        ("account 0042", "account 42", 0.5),
+        ("account zero zero four two", "account 0042", 0.0),
+        ("S-I-O-B-H-A-N", "S-I-0-B-H-A-N", 1 / 7),
+        ("at eight am", "at 08:00 AM", 0.0),
+    ],
+)
+def test_leading_zeros_and_letter_o_are_scored(ref: str, hyp: str, expected_wer: float) -> None:
+    assert compute_wer(ref, hyp).wer == pytest.approx(expected_wer)
+
+
+@pytest.mark.parametrize(
+    ("ref", "hyp"),
+    [
+        ("call 415-555-0192", "call four one five five five five zero one nine two"),
+        ("call (714) 555-6789", "call seven one four five five five six seven eight nine"),
+        ("ACH trace 009-7716", "ACH trace zero zero nine seven seven one six"),
+        ("123 Main St", "123 Main Street"),
+        ("42 Oak Dr.", "42 Oak Drive"),
+        ("5th Ave", "fifth avenue"),
+        ("a 5 mm bolt", "a five millimeter bolt"),
+        ("seeing Dr. Martinez", "seeing doctor Martinez"),
+        ("in St. Peter's Square", "in Saint Peter's Square"),
+        ("protection of, mm, like", "protection of like"),
+    ],
+)
+def test_phone_numbers_streets_and_millimeters_score_zero(ref: str, hyp: str) -> None:
+    assert compute_wer(ref, hyp).wer == 0.0
+
+
+@pytest.mark.parametrize(
+    "text", ["4 O 5", "4 0 5", "four oh five", "405", "4, oh, 5", "four, oh, five"]
+)
+def test_digit_runs_match_however_written(text: str) -> None:
+    assert normalize_text(text) == "405"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("24-48 hours", "24 48 hours"),
+        ("2-3 weeks", "2 3 weeks"),
+        ("1,000 people", "1000 people"),
+        ("5 30 pm", "5 30 pm"),
+        ("123.4567", "123.4567"),
+        ("account 0\uff12", "account 2"),
+        ("Thanks Dr. smith", "thanks doctor smith"),
+        ("123 main st", "123 main street"),
+    ],
+)
+def test_normalizer_edge_cases(text: str, expected: str) -> None:
+    assert normalize_text(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("sizes one, two, and three", "sizes one 2 and 3"),
+        ("sizes 1, 2, and 3", "sizes one 2 and 3"),
+        ("one, two or three", "one 2 or 3"),
+        ("fifteen, nineteen forty", "15 1940"),
+        ("sixty, seventy", "60 70"),
+        ("it costs 1,000", "it costs 1000"),
+    ],
+)
+def test_numbers_split_at_commas(text: str, expected: str) -> None:
+    assert normalize_text(text) == expected
+
+
+def test_listed_digits_are_not_joined() -> None:
+    assert compute_wer("sizes 1, 2, and 3", "sizes 12 and 3").wer > 0
+    assert compute_wer("sizes one, two, and three", "sizes 12 and 3").wer > 0
+
+
+def test_phone_number_read_in_groups() -> None:
+    spoken = "four one five, five five five, zero one nine two"
+    assert compute_wer("415-555-0192", spoken).wer == 0.0
+
+
+def test_spoken_number_before_mm() -> None:
+    assert compute_wer("five mm", "5 mm").wer == 0.0
 
 
 def test_adjacent_numbers_stay_separate() -> None:

@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Word Error Rate computation.
 
-Text normalization is delegated to ``whisper_normalizer``'s
-``EnglishTextNormalizer``, the de facto standard for published WER; the DP
-edit-distance is delegated to ``jiwer`` for correctness and speed.
+Text normalization is our copy of Whisper's ``EnglishTextNormalizer``, the de
+facto standard for published WER, in ``english_normalizer``; the DP edit-distance
+is delegated to ``jiwer`` for correctness and speed.
 """
 
 from __future__ import annotations
@@ -15,12 +15,13 @@ from typing import Literal
 
 import jiwer
 from pydantic import BaseModel
-from whisper_normalizer.english import EnglishTextNormalizer
+
+from coval_bench.metrics.english_normalizer import EnglishTextNormalizer
 
 # Bumped on any behavioural change to normalization; surfaced on ``WERResult``
 # so a result row can be attributed to the revision that produced it.
 # Documented in ``docs/methodology.md`` and ADR-021.
-NORM_VERSION: Literal["5"] = "5"
+NORM_VERSION: Literal["6"] = "6"
 
 # ---------------------------------------------------------------------------
 # Public data models
@@ -36,7 +37,7 @@ class WERResult(BaseModel):
     deletions: int
     insertions: int
     reference_words: int
-    norm_version: Literal["5"] = NORM_VERSION
+    norm_version: Literal["6"] = NORM_VERSION
 
     @property
     def error_counts(self) -> dict[str, int]:
@@ -54,24 +55,7 @@ class WERResult(BaseModel):
 
 _normalizer = EnglishTextNormalizer()
 
-_PARENTHESES = re.compile(r"[()]")
-_ELLIPSIS = re.compile(r"…|\.(?:\s*\.)+")
-_INITIALISM = re.compile(r"(?<![A-Za-z])(?:[A-Za-z]\.)+[A-Za-z]?(?![A-Za-z])")
-_OCLOCK = re.compile(r"\s*\bo'?clock\b", re.IGNORECASE)
-_CLOCK_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
-_DOTTED_CLOCK_TIME = re.compile(
-    r"(?<![$£€.\d])\b(\d{1,2})\.(\d{2})(?=\s*[ap]\.?\s?m\b)", re.IGNORECASE
-)
 _SPLIT_MERIDIEM = re.compile(r"(?<=\d) ([ap]) m\b")
-
-_SMALL_NUMBER_WORDS = (
-    "one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
-    "sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
-)
-# the whisper normalizer glues digits onto a following spelled-out number
-_DIGITS_THEN_NUMBER_WORD = re.compile(
-    rf"(?<=\d)[,\s]+(?=(?:{_SMALL_NUMBER_WORDS})\b)", re.IGNORECASE
-)
 
 # Equivalent spellings, applied after normalization. Add to this as new ones turn up.
 _VARIANTS = {
@@ -107,35 +91,18 @@ _VARIANTS = {
     "story book": "storybook",
     "fire fighting": "firefighting",
     "tie break": "tiebreak",
+    "ave": "avenue",
+    "rd": "road",
+    "blvd": "boulevard",
+    "millimeters": "mm",
+    "millimeter": "mm",
 }
 _VARIANT = re.compile(r"\b(?:" + "|".join(map(re.escape, _VARIANTS)) + r")\b")
 
 
-def _join_initialism(match: re.Match[str]) -> str:
-    letters = match.group(0).replace(".", "")
-    return letters if len(letters) > 1 else match.group(0)
-
-
-def _join_clock_time(match: re.Match[str]) -> str:
-    hour, minute = match.groups()
-    return hour if minute == "00" else hour + minute
-
-
 def normalize_text(text: str) -> str:
-    """Canonical normalization: ``EnglishTextNormalizer`` plus our cleanup rules."""
-    text = text.replace("’", "'")
-    text = _PARENTHESES.sub(" ", text)
-    text = _ELLIPSIS.sub(" ", text)
-    text = _INITIALISM.sub(_join_initialism, text)
-    text = _OCLOCK.sub("", text)
-    text = _CLOCK_TIME.sub(_join_clock_time, text)
-    text = _DOTTED_CLOCK_TIME.sub(_join_clock_time, text)
-    words = [
-        word
-        for part in _DIGITS_THEN_NUMBER_WORD.split(text)
-        for word in _normalizer(part).split()
-        if any(char.isalnum() for char in word)
-    ]
+    """Canonical normalization: ``EnglishTextNormalizer`` plus equivalent spellings."""
+    words = [word for word in _normalizer(text).split() if any(char.isalnum() for char in word)]
     normalized = _SPLIT_MERIDIEM.sub(r" \1m", " ".join(words))
     return _VARIANT.sub(lambda match: _VARIANTS[match.group(0)], normalized)
 

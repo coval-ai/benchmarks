@@ -46,7 +46,6 @@ dependencies = [
     "rapidfuzz>=3.9",
     # WER
     "jiwer>=3.0",
-    "whisper-normalizer>=1.0.1",
     # Analytics
     "posthog>=3.0",
     # Metrics, and the mock-tool spans posted to Coval's trace endpoint
@@ -106,6 +105,8 @@ select = ["E", "F", "I", "B", "UP", "SIM", "S", "ANN", "RUF100"]
 "src/coval_bench/api/deps.py" = ["B008"]
 # One prompt sample per source line, even past 100 chars
 "src/coval_bench/arena/prompts.py" = ["E501"]
+# Copied from Whisper; keep its word lists and branches as they are upstream
+"src/coval_bench/metrics/english_normalizer.py" = ["SIM905", "SIM108"]
 
 [tool.ty.rules]
 unused-ignore-comment = "error"
