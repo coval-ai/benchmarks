@@ -10,14 +10,18 @@ the reference words. Jev never produces a score: it only weighs the differences.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import jiwer
 from pydantic import BaseModel
 from typesafe_sdk import AsyncTypeSafeClient, Noul
 
-from coval_bench.metrics.wer import normalize_text
+from coval_bench.metrics.wer import NORM_VERSION, normalize_text
 
 # Pinned: a floating alias would move scores without a code change.
 JEV_MODEL = "jev-1.14.0"
+_RULES_VERSION = "1"
+JUDGEJEV_VERSION = f"{NORM_VERSION}/{JEV_MODEL}/{_RULES_VERSION}"
 
 _CONTEXT_WORDS = 3
 _TIMEOUT_S = 10.0
@@ -69,6 +73,17 @@ class Difference(BaseModel):
     weight: int
 
 
+@dataclass
+class _Span:
+    """Word bounds of one run of adjacent edits, in the reference and in the transcript."""
+
+    ref_start: int
+    ref_end: int
+    hyp_start: int
+    hyp_end: int
+    weight: int = 0
+
+
 def find_differences(reference: str, hypothesis: str) -> tuple[int, list[Difference]]:
     """Reference word count and the differing spans, adjacent edits merged into one."""
     ref = normalize_text(reference).split()
@@ -86,30 +101,32 @@ def find_differences(reference: str, hypothesis: str) -> tuple[int, list[Differe
         )
         return len(ref), [missing]
 
-    spans: list[list[int]] = []
-    current: list[int] | None = None
+    spans: list[_Span] = []
+    current: _Span | None = None
     for chunk in jiwer.process_words(" ".join(ref), " ".join(hyp)).alignments[0]:
         if chunk.type == "equal":
             current = None
             continue
         size = max(chunk.ref_end_idx - chunk.ref_start_idx, chunk.hyp_end_idx - chunk.hyp_start_idx)
         if current is None:
-            current = [chunk.ref_start_idx, chunk.ref_end_idx, chunk.hyp_start_idx, 0, 0]
+            current = _Span(
+                chunk.ref_start_idx, chunk.ref_end_idx, chunk.hyp_start_idx, chunk.hyp_end_idx
+            )
             spans.append(current)
-        current[1], current[3] = chunk.ref_end_idx, chunk.hyp_end_idx
-        current[4] += size
+        current.ref_end, current.hyp_end = chunk.ref_end_idx, chunk.hyp_end_idx
+        current.weight += size
 
     differences = []
-    for ref_start, ref_end, hyp_start, hyp_end, weight in spans:
-        span = " ".join(ref[ref_start:ref_end])
-        before = " ".join(ref[max(0, ref_start - _CONTEXT_WORDS) : ref_start])
-        after = " ".join(ref[ref_end : ref_end + _CONTEXT_WORDS])
+    for span in spans:
+        words = " ".join(ref[span.ref_start : span.ref_end])
+        before = " ".join(ref[max(0, span.ref_start - _CONTEXT_WORDS) : span.ref_start])
+        after = " ".join(ref[span.ref_end : span.ref_end + _CONTEXT_WORDS])
         differences.append(
             Difference(
-                reference_words=span,
-                transcript_words=" ".join(hyp[hyp_start:hyp_end]),
-                where_in_reference=f"{before} [{span}] {after}".strip(),
-                weight=weight,
+                reference_words=words,
+                transcript_words=" ".join(hyp[span.hyp_start : span.hyp_end]),
+                where_in_reference=f"{before} [{words}] {after}".strip(),
+                weight=span.weight,
             )
         )
     return len(ref), differences
