@@ -53,6 +53,7 @@ dependencies = [
     "opentelemetry-sdk>=1.30",
     "opentelemetry-exporter-otlp-proto-http>=1.30",
     "clerk-backend-api>=7.1.0",
+    "typesafe-sdk>=0.7.6",
 ]
 
 [project.optional-dependencies]

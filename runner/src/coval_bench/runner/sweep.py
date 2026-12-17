@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
+from contextlib import AsyncExitStack
 from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import structlog
+from typesafe_sdk import AsyncTypeSafeClient
 
 from coval_bench import gcs, telemetry
 from coval_bench.arena.provider_health import BENCHING_REASONS, classify_failure
@@ -54,7 +56,8 @@ from coval_bench.db.sweep_store import (
     unfinished_sweeps,
     unscored_results,
 )
-from coval_bench.metrics import compute_cer, compute_ttfs, compute_wer
+from coval_bench.metrics import compute_cer, compute_judgejev, compute_ttfs, compute_wer
+from coval_bench.metrics.judgejev import JUDGEJEV_VERSION
 from coval_bench.metrics.wer import NORM_VERSION
 from coval_bench.providers._http_session import close_all as _close_http_clients
 from coval_bench.registries import Benchmark, Metric
@@ -139,7 +142,12 @@ def _items(kind: Kind, entry: RegisteredModel, manifest: Manifest) -> list[_Item
     ]
 
 
-Scorer = Callable[[str, str], Awaitable[tuple[float, int]]]
+@dataclass(frozen=True)
+class Scorer:
+    """How a metric counts errors, and the version its scores are stored under."""
+
+    version: str
+    counts: Callable[[str, str], Awaitable[tuple[float, int]]]
 
 
 async def _wer_counts(reference: str, transcript: str) -> tuple[float, int]:
@@ -152,14 +160,17 @@ async def _cer_counts(reference: str, transcript: str) -> tuple[float, int]:
     return cer.errors, cer.reference_chars
 
 
-_SCORERS: dict[Metric, Scorer] = {Metric.WER: _wer_counts, Metric.STT_TTS_CER: _cer_counts}
+_SCORERS: dict[Metric, Scorer] = {
+    Metric.WER: Scorer(NORM_VERSION, _wer_counts),
+    Metric.STT_TTS_CER: Scorer(NORM_VERSION, _cer_counts),
+}
 
 
 async def _score(metric: Metric, scorer: Scorer, reference: str, transcript: str) -> Score:
-    errors, reference_units = await scorer(reference, transcript)
+    errors, reference_units = await scorer.counts(reference, transcript)
     return Score(
         metric=metric,
-        metric_version=NORM_VERSION,
+        metric_version=scorer.version,
         errors=errors,
         reference_units=reference_units,
     )
@@ -179,7 +190,7 @@ async def _rescore(
     scorers: Mapping[Metric, Scorer],
     deadline: float,
 ) -> None:
-    """Score each metric on the stored transcripts that lack it at this ``NORM_VERSION``.
+    """Score each metric on the stored transcripts that lack it at the scorer's version.
 
     Only sweeps of a model's current version are scored. Scores are stored a few
     transcripts at a time until *deadline*, and the rest wait for the next run, as does a
@@ -211,7 +222,7 @@ async def _rescore(
         rows = await unscored_results(
             pool,
             metric=metric,
-            metric_version=NORM_VERSION,
+            metric_version=scorer.version,
             datasets={dataset_id: manifest.version for dataset_id, manifest in manifests.items()},
         )
         stored = 0
@@ -522,8 +533,8 @@ async def run_sweeps(
 
     *only* names the models to sweep instead. A named model is swept even if it is on a
     dedicated endpoint or has quality off. Only the collected metrics are scored. A run
-    that names no model first scores any stored transcript that lacks one of them at this
-    ``NORM_VERSION``.
+    that names no model first scores any stored transcript that lacks one of them at its
+    scorer's version, unless another run is already doing that.
     """
     benchmark = Benchmark.STT if kind == "stt" else Benchmark.TTS
     datasets = SWEEP_STT_DATASETS if kind == "stt" else SWEEP_TTS_DATASETS
@@ -531,7 +542,7 @@ async def run_sweeps(
     loop = asyncio.get_running_loop()
     started = loop.time()
     deadline = started + max_minutes * 60
-    async with lifespan_pool(settings) as pool:
+    async with lifespan_pool(settings) as pool, AsyncExitStack() as clients:
         records = [r for r in await RegistryStore(pool).list_models() if r.modality is benchmark]
         ids = {(r.provider, r.model): r.id for r in records}
         roster = [_registered(r) for r in records]
@@ -544,9 +555,22 @@ async def run_sweeps(
         manifests = {dataset_id: dataset_manifest(dataset_id) for dataset_id in datasets}
         summary.models = len(models)
         collected = {m.code for m in await MetricStore(pool).metrics() if m.collected}
-        scorers = {metric: scorer for metric, scorer in _SCORERS.items() if metric in collected}
+        available = dict(_SCORERS)
+        api_key = settings.typesafe_api_key
+        if api_key is not None and Metric.JUDGE_JEV in collected:
+            jev = await clients.enter_async_context(
+                AsyncTypeSafeClient(api_key=api_key.get_secret_value())
+            )
+            available[Metric.JUDGE_JEV] = Scorer(
+                JUDGEJEV_VERSION, partial(compute_judgejev, client=jev)
+            )
+        scorers = {metric: scorer for metric, scorer in available.items() if metric in collected}
         if only is None:
-            await _rescore(kind, pool, manifests, scorers, deadline)
+            async with model_claim(pool, f"sweep_rescore:{kind}") as claimed:
+                if claimed:
+                    await _rescore(kind, pool, manifests, scorers, deadline)
+                else:
+                    logger.info("sweep_rescore_skipped", kind=kind, reason="another run has it")
         summary.opened = await open_sweeps(
             pool,
             [

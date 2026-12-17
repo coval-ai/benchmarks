@@ -82,6 +82,7 @@ _INSERT_SCORE = """
     INSERT INTO benchmarks_v2.sweep_scores
       (sweep_result_id, metric, metric_version, errors, reference_units)
     VALUES (%s, %s, %s, %s, %s)
+    ON CONFLICT (sweep_result_id, metric, metric_version) DO NOTHING
 """
 
 _UNSCORED = """
