@@ -112,6 +112,9 @@ VALUE_MAPPERS: dict[Metric, ValueMapper] = {
     Metric.INTERRUPTION_CUE_LANDED: numeric_value(),
     Metric.INTERRUPTION_YIELDED: instruction_value,
     Metric.BACKCHANNEL_CONTINUED: instruction_value,
+    Metric.REPLIED_AFTER_INTERRUPTION: instruction_value,
+    Metric.STAYED_IN_ROLE: instruction_value,
+    Metric.USED_CORRECTED_NUMBER: instruction_value,
 }
 
 

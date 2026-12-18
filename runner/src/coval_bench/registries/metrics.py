@@ -44,6 +44,9 @@ class Metric(StrEnum):
     INTERRUPTION_CUE_LANDED = "InterruptionCueLanded"
     INTERRUPTION_YIELDED = "InterruptionYielded"
     BACKCHANNEL_CONTINUED = "BackchannelContinued"
+    REPLIED_AFTER_INTERRUPTION = "RepliedAfterInterruption"
+    STAYED_IN_ROLE = "StayedInRole"
+    USED_CORRECTED_NUMBER = "UsedCorrectedNumber"
     JUDGE_JEV = "JudgeJev"
 
 
@@ -273,6 +276,27 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         benchmarks=frozenset({Benchmark.S2S}),
         depends_on=Metric.INTERRUPTION_CUE_LANDED,
     ),
+    Metric.REPLIED_AFTER_INTERRUPTION: MetricSpec(
+        display_name="Replied After Interruption",
+        units="percent",
+        direction=MetricDirection.HIGHER_IS_BETTER,
+        decimals=1,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
+    Metric.STAYED_IN_ROLE: MetricSpec(
+        display_name="Stayed In Role",
+        units="percent",
+        direction=MetricDirection.HIGHER_IS_BETTER,
+        decimals=1,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
+    Metric.USED_CORRECTED_NUMBER: MetricSpec(
+        display_name="Used Corrected Number",
+        units="percent",
+        direction=MetricDirection.HIGHER_IS_BETTER,
+        decimals=1,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
     Metric.JUDGE_JEV: MetricSpec(
         display_name="JudgeJev",
         units="percent",
@@ -325,6 +349,9 @@ _BOUNDED_RATES = frozenset(
         Metric.WORKFLOW_ADHERENCE,
         Metric.INTERRUPTION_YIELDED,
         Metric.BACKCHANNEL_CONTINUED,
+        Metric.REPLIED_AFTER_INTERRUPTION,
+        Metric.STAYED_IN_ROLE,
+        Metric.USED_CORRECTED_NUMBER,
     }
 )
 
@@ -380,6 +407,9 @@ METRIC_VALUE_CONTRACTS: dict[tuple[Metric, str], MetricValueContract] = {
         Metric.INTERRUPTION_CUE_LANDED,
         Metric.INTERRUPTION_YIELDED,
         Metric.BACKCHANNEL_CONTINUED,
+        Metric.REPLIED_AFTER_INTERRUPTION,
+        Metric.STAYED_IN_ROLE,
+        Metric.USED_CORRECTED_NUMBER,
         Metric.STT_TTS_CER,
     )
 }
