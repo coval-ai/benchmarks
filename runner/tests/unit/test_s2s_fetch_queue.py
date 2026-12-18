@@ -274,15 +274,19 @@ async def test_a_call_waits_for_corral_latency_coval_lists_without_a_score(
     await enqueue(pool, _simulation("sim-1", NOW - timedelta(hours=2)))
     recording = {"metric_id": "m-latency", "value": 1.2, "status": "COMPLETED"}
 
-    async with _coval({"sim-1": [recording, {"metric_id": "m-corral", "value": None}]}) as coval:
-        await fetch_queued(pool, coval, NOW, NAMES)
-    first_pass = _state(fetch_pg)
-    timer = {"metric_id": "m-corral", "value": 954.26, "status": "COMPLETED"}
-    async with _coval({"sim-1": [recording, timer]}) as coval:
-        await fetch_queued(pool, coval, NOW, NAMES)
-    await pool.close()
+    try:
+        async with _coval(
+            {"sim-1": [recording, {"metric_id": "m-corral", "value": None}]}
+        ) as coval:
+            await fetch_queued(pool, coval, NOW, NAMES)
+        assert _state(fetch_pg) == ([("sim-1", "V2V", 1200.0, "gpt-realtime-2")], [("sim-1",)])
 
-    assert first_pass == ([("sim-1", "V2V", 1200.0, "gpt-realtime-2")], [("sim-1",)])
+        timer = {"metric_id": "m-corral", "value": 954.26, "status": "COMPLETED"}
+        async with _coval({"sim-1": [recording, timer]}) as coval:
+            await fetch_queued(pool, coval, NOW, NAMES)
+    finally:
+        await pool.close()
+
     assert _state(fetch_pg) == (
         [
             ("sim-1", "CorralTurnLatency", 954.3, "gpt-realtime-2"),
