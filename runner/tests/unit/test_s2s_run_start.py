@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from coval_bench.db.metric_store import RegisteredMetric, switched_on
 from coval_bench.db.registry_store import ModelRecord
 from coval_bench.registries import Metric
 from coval_bench.s2s.run_plan import RunPlan, run_plan
@@ -76,6 +77,23 @@ def test_a_metric_that_is_off_is_left_out() -> None:
     run = run_start(_RECORD, _plan("workflow-bank.v1"), collected=_without(Metric.V2V))
     assert run.args[-2:] == ("--metrics", "judge,call_length")
     assert run.metrics == ("judge", "call_length")
+
+
+def test_a_metric_with_no_row_yet_counts_as_on() -> None:
+    rows = [
+        RegisteredMetric(code=m.value, display_name=m.value, visibility="coval", collected=True)
+        for m in Metric
+        if m is not Metric.V2V
+    ]
+    off = RegisteredMetric(
+        code=Metric.CALL_LENGTH.value, display_name="x", visibility="coval", collected=False
+    )
+    rows = [off if row.code == off.code else row for row in rows]
+
+    on = switched_on(rows)
+
+    assert Metric.V2V.value in on
+    assert Metric.CALL_LENGTH.value not in on
 
 
 def test_a_metric_we_do_not_store_stays() -> None:

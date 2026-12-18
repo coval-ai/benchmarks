@@ -44,6 +44,9 @@ NAMES = metric_names(
         },
         "id-roulette": {"v1": {"metric_ids": {"character_error_rate": "m-cer"}}},
         "baseline-interruption": {"v1": {"metric_ids": {"both_answered": "m-both"}}},
+        "cut-off": {"v1": {"metric_ids": {"answered_again": "m-answered"}}},
+        "stays-in-role": {"v1": {"metric_ids": {"judge": "m-spoken"}}},
+        "corrected-number": {"v1": {"metric_ids": {"judge": "m-spoken"}}},
     }
 )
 
@@ -264,6 +267,49 @@ async def test_corral_and_coval_latency_are_stored_side_by_side(
         ],
         [],
     )
+
+
+async def test_a_cut_off_call_stores_whether_the_agent_answered_again(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "cut-off.v1",
+        NOW - timedelta(hours=2),
+        [{"metric_id": "m-answered", "value": 1, "status": "COMPLETED"}],
+    )
+
+    assert state == ([("sim-1", "RepliedAfterInterruption", 100.0, "gpt-realtime-2")], [])
+
+
+async def test_a_cut_off_call_where_the_caller_never_cut_in_leaves_without_a_score(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "cut-off.v1",
+        NOW - timedelta(hours=2),
+        [{"metric_id": "m-answered", "value": None, "status": "COMPLETED"}],
+    )
+
+    assert state == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("test_set", "metric"),
+    [("stays-in-role.v1", "StayedInRole"), ("corrected-number.v1", "UsedCorrectedNumber")],
+)
+async def test_a_judged_challenge_stores_its_own_score(
+    fetch_pg: psycopg.Connection[Any], test_set: str, metric: str
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        test_set,
+        NOW - timedelta(hours=2),
+        [{"metric_id": "m-spoken", "value": 0, "status": "COMPLETED"}],
+    )
+
+    assert state == ([("sim-1", metric, 0.0, "gpt-realtime-2")], [])
 
 
 async def test_a_skipped_metric_or_an_unknown_verdict_does_not_hold_the_simulation(

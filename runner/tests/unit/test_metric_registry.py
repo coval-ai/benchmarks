@@ -41,6 +41,9 @@ def test_metric_values_match_stored_strings() -> None:
         "InterruptionCueLanded",
         "InterruptionYielded",
         "BackchannelContinued",
+        "RepliedAfterInterruption",
+        "StayedInRole",
+        "UsedCorrectedNumber",
         "STT_TTS_CER",
         "JudgeJev",
     }
@@ -70,6 +73,9 @@ def test_units_match_stored_strings() -> None:
         Metric.INTERRUPTION_CUE_LANDED: "count",
         Metric.INTERRUPTION_YIELDED: "percent",
         Metric.BACKCHANNEL_CONTINUED: "percent",
+        Metric.REPLIED_AFTER_INTERRUPTION: "percent",
+        Metric.STAYED_IN_ROLE: "percent",
+        Metric.USED_CORRECTED_NUMBER: "percent",
         Metric.STT_TTS_CER: "percent",
     }
     assert {m: spec.units for m, spec in METRIC_SPECS.items()} == expected
@@ -94,6 +100,9 @@ def test_benchmark_coverage() -> None:
         Metric.INTERRUPTION_CUE_LANDED,
         Metric.INTERRUPTION_YIELDED,
         Metric.BACKCHANNEL_CONTINUED,
+        Metric.REPLIED_AFTER_INTERRUPTION,
+        Metric.STAYED_IN_ROLE,
+        Metric.USED_CORRECTED_NUMBER,
     ):
         assert METRIC_SPECS[metric].benchmarks == {Benchmark.S2S}
 
@@ -111,6 +120,9 @@ def test_metric_directions() -> None:
         Metric.WORKFLOW_ADHERENCE,
         Metric.INTERRUPTION_YIELDED,
         Metric.BACKCHANNEL_CONTINUED,
+        Metric.REPLIED_AFTER_INTERRUPTION,
+        Metric.STAYED_IN_ROLE,
+        Metric.USED_CORRECTED_NUMBER,
     }
     assert all(
         METRIC_SPECS[m].direction is MetricDirection.HIGHER_IS_BETTER for m in higher_is_better
@@ -128,6 +140,9 @@ def test_adherence_rates_are_capped_at_100_percent() -> None:
         Metric.WORKFLOW_ADHERENCE,
         Metric.INTERRUPTION_YIELDED,
         Metric.BACKCHANNEL_CONTINUED,
+        Metric.REPLIED_AFTER_INTERRUPTION,
+        Metric.STAYED_IN_ROLE,
+        Metric.USED_CORRECTED_NUMBER,
     ):
         (primary,) = METRIC_VALUE_CONTRACTS[(metric, "v1")].values
         assert (primary.minimum, primary.maximum) == (0.0, 100.0)
