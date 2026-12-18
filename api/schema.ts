@@ -1870,7 +1870,7 @@ export interface components {
          * @description Canonical metric identifiers as stored in ``results.metric_type``.
          * @enum {string}
          */
-        Metric: "WER" | "TTFT" | "TTFS" | "TTFA" | "TTFARoundtrip" | "TTFALeadingSilence" | "RTF" | "AudioToFinal" | "V2V" | "CorralTurnLatency" | "InstructionFollowing" | "InterruptionRate" | "CallLength" | "ExpectedBehaviorAdherence" | "WorkflowAdherence" | "CharacterErrorRate" | "STT_TTS_CER" | "ToolCallCount" | "InterruptionCueLanded" | "InterruptionYielded" | "BackchannelContinued";
+        Metric: "WER" | "TTFT" | "TTFS" | "TTFA" | "TTFARoundtrip" | "TTFALeadingSilence" | "RTF" | "AudioToFinal" | "V2V" | "CorralTurnLatency" | "InstructionFollowing" | "InterruptionRate" | "CallLength" | "ExpectedBehaviorAdherence" | "WorkflowAdherence" | "CharacterErrorRate" | "STT_TTS_CER" | "ToolCallCount" | "InterruptionCueLanded" | "InterruptionYielded" | "BackchannelContinued" | "JudgeJev";
         /**
          * MetricOut
          * @description A metric on ``/v3``. Everything after ``visibility`` is null unless coval staff ask.
