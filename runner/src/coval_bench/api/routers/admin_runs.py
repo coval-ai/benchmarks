@@ -25,7 +25,7 @@ from coval_bench.api.clerk import CovalAdmin
 from coval_bench.api.deps import get_pool, get_settings, require_coval_admin
 from coval_bench.api.internal import never_shared
 from coval_bench.config import Settings
-from coval_bench.db.metric_store import MetricStore
+from coval_bench.db.metric_store import MetricStore, switched_on
 from coval_bench.db.registry_store import ModelRecord, RegistryStore
 from coval_bench.registries import Benchmark
 from coval_bench.s2s.corral_start import (
@@ -143,7 +143,7 @@ async def start_admin_run(
         check_model(record)
         plan = await _plan(body.test_set, settings)
         try:
-            collected = frozenset(m.code for m in await MetricStore(pool).metrics() if m.collected)
+            collected = switched_on(await MetricStore(pool).metrics())
         except psycopg.Error as exc:
             raise HTTPException(503, "metrics are unavailable") from exc
         start = run_start(

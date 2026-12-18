@@ -282,6 +282,19 @@ async def test_a_cut_off_call_stores_whether_the_agent_answered_again(
     assert state == ([("sim-1", "RepliedAfterInterruption", 100.0, "gpt-realtime-2")], [])
 
 
+async def test_a_cut_off_call_where_the_caller_never_cut_in_leaves_without_a_score(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "cut-off.v1",
+        NOW - timedelta(hours=2),
+        [{"metric_id": "m-answered", "value": None, "status": "COMPLETED"}],
+    )
+
+    assert state == ([], [])
+
+
 @pytest.mark.parametrize(
     ("test_set", "metric"),
     [("stays-in-role.v1", "StayedInRole"), ("corrected-number.v1", "UsedCorrectedNumber")],
