@@ -48,7 +48,8 @@ class Result(BaseModel):
 
     simulation_id: str
     metric: str
-    value: float
+    value: float | None
+    text_value: str | None
     provider: str
     model: str
     test_set: str
@@ -122,26 +123,31 @@ async def queued(pool: AsyncConnectionPool[Any]) -> list[Queued]:
 async def save(
     pool: AsyncConnectionPool[Any],
     simulation: Queued,
-    values: dict[str, float],
+    values: dict[str, float | str],
     *,
     done: bool,
 ) -> None:
-    """Write *simulation*'s scores, replacing any it already has, and dequeue it when *done*."""
+    """Write *simulation*'s scores, replacing any it already has, and dequeue it when *done*.
+
+    A string is stored as the metric's word, anything else as its number.
+    """
     async with pool.connection() as conn, conn.transaction():
         for metric, value in values.items():
             await conn.execute(
                 """
                 INSERT INTO benchmarks_v2.s2s_results
-                    (simulation_id, metric, value, model_id, test_set,
+                    (simulation_id, metric, value, text_value, model_id, test_set,
                      test_case, persona, started_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (simulation_id, metric)
-                    DO UPDATE SET value = EXCLUDED.value, fetched_at = now()
+                    DO UPDATE SET value = EXCLUDED.value, text_value = EXCLUDED.text_value,
+                                  fetched_at = now()
                 """,
                 (
                     simulation.simulation_id,
                     metric,
-                    value,
+                    None if isinstance(value, str) else value,
+                    value if isinstance(value, str) else None,
                     simulation.model_id,
                     simulation.test_set,
                     simulation.test_case,
@@ -178,13 +184,14 @@ async def results(
         rows = await (
             await conn.execute(
                 """
-                SELECT r.simulation_id, r.metric, r.value, m.provider, m.model, r.test_set,
+                SELECT r.simulation_id, r.metric, r.value, r.text_value, m.provider, m.model,
+                       r.test_set,
                        r.test_case, r.persona, r.started_at, r.fetched_at
                 FROM benchmarks_v2.s2s_results r
                 JOIN benchmarks_v2.models m ON m.id = r.model_id
                 WHERE (%(model)s::text IS NULL OR m.model = %(model)s)
                   AND (%(test_set)s::text IS NULL OR r.test_set = %(test_set)s)
-                  AND r.value NOT IN ('NaN', 'Infinity', '-Infinity')
+                  AND (r.value IS NULL OR r.value NOT IN ('NaN', 'Infinity', '-Infinity'))
                   AND r.metric = ANY(%(metrics)s)
                 ORDER BY r.started_at DESC, r.simulation_id, r.metric
                 LIMIT %(limit)s

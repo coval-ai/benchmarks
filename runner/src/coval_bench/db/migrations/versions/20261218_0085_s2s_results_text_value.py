@@ -7,7 +7,7 @@ Revises:     20261216_0083
 Create Date: 2026-12-18
 
 Coval's End Reason metric answers with a word such as ``SCRIPT_DIVERGED``. A row
-holds a number or a word, never both and never neither.
+holds a number or a word, never both and never neither. Seeds the EndReason metric.
 """
 
 from __future__ import annotations
@@ -30,6 +30,11 @@ def upgrade() -> None:
             ADD CONSTRAINT s2s_results_one_value
                 CHECK ((value IS NULL) <> (text_value IS NULL));
         """
+    )
+    op.execute(
+        """INSERT INTO benchmarks_v2.metrics (code, display_name)
+           VALUES ('EndReason', 'End Reason')
+           ON CONFLICT (code) DO NOTHING"""
     )
 
 

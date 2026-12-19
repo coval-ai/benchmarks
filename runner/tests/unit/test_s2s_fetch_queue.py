@@ -32,6 +32,7 @@ NAMES = metric_names(
                 "metric_ids": {
                     "latency": "m-latency",
                     "corral_turn_latency": "m-corral",
+                    "end_reason": "m-end",
                     "judge": "m-judge",
                     "new": "m-new",
                 },
@@ -264,6 +265,45 @@ async def test_corral_and_coval_latency_are_stored_side_by_side(
         ],
         [],
     )
+
+
+async def test_an_end_reason_is_stored_as_its_word_and_a_refetch_replaces_it(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    simulation = _simulation("sim-1", NOW - timedelta(hours=2))
+
+    for word in ("SCRIPT_DIVERGED", " SCRIPT_COMPLETED "):
+        await enqueue(pool, simulation)
+        metrics = [
+            {"metric_id": "m-latency", "value": 1.2, "status": "COMPLETED"},
+            {"metric_id": "m-end", "value": word, "status": "COMPLETED"},
+        ]
+        async with _coval({"sim-1": metrics}) as coval:
+            await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+
+    assert fetch_pg.execute(
+        "SELECT metric, value, text_value FROM benchmarks_v2.s2s_results ORDER BY metric"
+    ).fetchall() == [("EndReason", None, "SCRIPT_COMPLETED"), ("V2V", 1200.0, None)]
+    assert _state(fetch_pg)[1] == []
+
+
+async def test_an_end_reason_that_is_not_a_word_keeps_the_simulation_queued(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-1", NOW - timedelta(hours=2)))
+
+    for value in (3, " "):
+        metrics = [{"metric_id": "m-end", "value": value, "status": "COMPLETED"}]
+        async with _coval({"sim-1": metrics}) as coval:
+            await fetch_queued(pool, coval, NOW, NAMES)
+
+        assert _state(fetch_pg) == ([], [("sim-1",)])
+    await pool.close()
 
 
 async def test_a_skipped_metric_or_an_unknown_verdict_does_not_hold_the_simulation(
