@@ -149,6 +149,7 @@ async def test_results_come_back_newest_first_and_filter_by_model(
     row = {
         "metric": "V2V",
         "value": 812.5,
+        "text_value": None,
         "provider": "openai",
         "test_set": "workflow-bank.v1",
         "test_case": "email-1",
@@ -188,6 +189,23 @@ async def test_results_come_back_newest_first_and_filter_by_model(
         {"results": [newer, older]},
         {"results": []},
     ]
+
+
+async def test_a_stored_word_comes_back_as_text(client: AsyncClient, postgresql: Any) -> None:
+    _store(postgresql, "sim-1", "gpt-realtime-2", "2026-12-08T09:00:00Z")
+    with psycopg.connect(_make_db_url(postgresql)) as conn:
+        conn.execute(
+            "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, text_value, model_id,"
+            " test_set, test_case, persona, started_at, fetched_at)"
+            " SELECT simulation_id, 'EndReason', 'SCRIPT_DIVERGED', model_id, test_set,"
+            " test_case, persona, started_at, fetched_at FROM benchmarks_v2.s2s_results"
+        )
+
+    answer = await client.get("/v3/s2s/results", headers=COVAL_KEY)
+
+    assert [
+        (row["metric"], row["value"], row["text_value"]) for row in answer.json()["results"]
+    ] == [("EndReason", None, "SCRIPT_DIVERGED"), ("V2V", 812.5, None)]
 
 
 async def test_a_stored_score_that_is_not_a_number_is_left_out(

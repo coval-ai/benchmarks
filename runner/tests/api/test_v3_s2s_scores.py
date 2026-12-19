@@ -237,6 +237,21 @@ async def test_points_are_one_per_model_and_day(client: AsyncClient, postgresql:
     ]
 
 
+async def test_a_metric_that_is_a_word_has_no_scores(client: AsyncClient, postgresql: Any) -> None:
+    _call(postgresql, "sim-1", {"V2V": 100.0})
+    with psycopg.connect(_make_db_url(postgresql), autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO benchmarks_v2.s2s_results (simulation_id, metric, text_value, model_id,"
+            " test_set, test_case, persona, started_at)"
+            " SELECT simulation_id, 'EndReason', 'SCRIPT_DIVERGED', model_id, test_set,"
+            " test_case, persona, started_at FROM benchmarks_v2.s2s_results"
+        )
+
+    answer = await client.get(URL, headers=bearer(org_id=COVAL_ORG))
+
+    assert {row["metric"] for row in answer.json()["scores"]} == {"V2V"}
+
+
 async def test_points_follow_the_same_rules_as_scores(client: AsyncClient, postgresql: Any) -> None:
     _call(postgresql, "unlisted", {"V2V": 100.0}, test_set="id-roulette.v2")
     calls = {
