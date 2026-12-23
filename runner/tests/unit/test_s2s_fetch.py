@@ -649,6 +649,27 @@ async def test_ingest_run_slots_by_create_time() -> None:
 
 
 @pytest.mark.asyncio
+async def test_ingest_run_stores_the_run_summary_it_is_handed() -> None:
+    writer = _stub_writer()
+    stale = [{"simulation_output_id": "s1", "value": 0.9}]
+    current = [{"simulation_output_id": "s1", "value": 0.5}]
+    captured: list[httpx.Request] = []
+    async with _fake_client({}, _run_json(stale), captured) as client:
+        status = await ingest_run(
+            client,
+            writer,
+            spec=SPEC,
+            coval_run=CovalRun(run_id="R1", create_time=None),
+            metric_ids=LATENCY_IDS,
+            period_seconds=10_800,
+            run_summary=_run_json(current)["run"],
+        )
+    assert status is RunStatus.SUCCEEDED
+    assert [request.url.path for request in captured if request.url.path == "/runs/R1"] == []
+    assert [row.metric_value for row in _captured_rows(writer)] == [500.0]
+
+
+@pytest.mark.asyncio
 async def test_ingest_run_partial_and_failed() -> None:
     writer = _stub_writer()
     mixed: list[dict[str, Any]] = [

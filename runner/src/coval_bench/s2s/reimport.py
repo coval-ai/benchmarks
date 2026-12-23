@@ -6,8 +6,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+import math
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -27,6 +29,7 @@ from coval_bench.db.registry_store import fetch_models
 from coval_bench.db.writer import RunWriter
 from coval_bench.logging import configure_logging
 from coval_bench.registries import Metric
+from coval_bench.registries.models import RegisteredModel
 from coval_bench.runner.capture import (
     preflight_capture_storage,
     read_import_run_claim,
@@ -35,6 +38,7 @@ from coval_bench.runner.capture import (
 from coval_bench.s2s.conditions import (
     PLATFORM_SLUGS,
     ROOMS,
+    SCENARIO_SLUGS,
     Condition,
     DatasetMetrics,
     condition_for,
@@ -57,9 +61,10 @@ from coval_bench.s2s.ingest import (
 )
 from coval_bench.s2s.rows import ingestable_metrics, metric_values
 from coval_bench.s2s.scenario_map import with_scenario_map
-from coval_bench.s2s.specs import AgentSpec, platform_specs
+from coval_bench.s2s.specs import AgentSpec, platform_specs, scenario_specs
 
 Counts = dict[tuple[str, str], int]
+Values = dict[str, dict[str, float]]
 
 _STORED_SQL = """
 SELECT o.run_id, m.code AS metric, e.status, count(*) AS n
@@ -85,6 +90,19 @@ WHERE o.provider = %(provider)s
 GROUP BY o.run_id
 """
 
+_VALUES_SQL = """
+SELECT o.run_id, m.code AS metric, o.sample_id, v.value
+FROM benchmarks_v2.benchmark_observations o
+JOIN benchmarks_v2.runs r ON r.id = o.run_id
+JOIN benchmarks_v2.metric_evaluations e ON e.observation_id = o.id
+JOIN benchmarks_v2.metrics m ON m.id = e.metric_id
+JOIN benchmarks_v2.metric_values v ON v.metric_evaluation_id = e.id AND v.value_role = 'primary'
+WHERE o.provider = %(provider)s
+  AND o.benchmark = 'S2S'
+  AND split_part(o.sample_id, '/', 1) = %(coval_run_id)s
+  AND r.status IN ('succeeded', 'partial')
+"""
+
 
 _OWNERS_SQL = """
 SELECT DISTINCT run_id, split_part(sample_id, '/', 1) AS coval_run_id, provider
@@ -102,6 +120,7 @@ class StoredRun:
     calls: int
     counts: Counts
     captured_at: datetime | None = None
+    values: Values = field(default_factory=dict)
 
     @property
     def metrics(self) -> frozenset[str]:
@@ -139,12 +158,18 @@ async def _stored(
     calls = {
         int(row["run_id"]): (int(row["n"]), row["captured_at"]) for row in await cur.fetchall()
     }
+    await cur.execute(_VALUES_SQL, params)
+    values: dict[int, Values] = {}
+    for row in await cur.fetchall():
+        by_metric = values.setdefault(int(row["run_id"]), {})
+        by_metric.setdefault(str(row["metric"]), {})[str(row["sample_id"])] = float(row["value"])
     return {
         run_id: StoredRun(
             run_id=run_id,
             calls=calls.get(run_id, (0, None))[0],
             counts=counts.get(run_id, {}),
             captured_at=calls.get(run_id, (0, None))[1],
+            values=values.get(run_id, {}),
         )
         for run_id in calls.keys() | counts.keys()
     }
@@ -183,12 +208,13 @@ async def swap_runs(
     keep: int,
     replace: Mapping[int, StoredRun],
     named: frozenset[str],
+    expected: Mapping[str, Mapping[str, float | None]] | None = None,
 ) -> None:
     """Delete the replaced runs in one transaction, or change nothing.
 
     The replaced runs must still hold exactly the rows they were planned with, the
-    kept run must hold every named metric, and afterwards only ``keep`` may hold rows
-    for the Coval run.
+    kept run must hold every named metric and, given ``expected``, each call's value
+    as Coval lists it, and afterwards only ``keep`` may hold rows for the Coval run.
     """
     old = sorted(replace)
     if not old or keep in replace:
@@ -215,6 +241,10 @@ async def swap_runs(
             raise SwapRefused(
                 f"run {keep} holds {sorted(before[keep].metrics)}, not every named metric"
             )
+        if expected is not None:
+            verdict, reason = decide({keep: before[keep]}, named, expected)
+            if verdict != "unchanged":
+                raise SwapRefused(f"run {keep} does not hold what Coval lists: {reason}")
         await cur.execute("DELETE FROM benchmarks_v2.runs WHERE id = ANY(%(ids)s)", {"ids": old})
         if cur.rowcount != len(old):
             raise SwapRefused(f"deleted {cur.rowcount} runs, expected {len(old)}")
@@ -239,6 +269,41 @@ async def discard_run(
         await cur.execute(
             "DELETE FROM benchmarks_v2.runs WHERE id = %(run_id)s", {"run_id": run_id}
         )
+
+
+def scenario_agents(
+    settings: Settings, models: Iterable[RegisteredModel], scenario: str
+) -> list[AgentSpec]:
+    """The agents the fetch reads for *scenario*, each with the Coval metric ids it reads."""
+    family = scenario_family(scenario)
+    if scenario in PLATFORM_SLUGS:
+        return [spec for spec in platform_specs(settings, models) if spec.family == family]
+    shared = {
+        metric: ident
+        for metric, ident in (
+            (Metric.V2V, settings.coval_s2s_latency_metric_id),
+            (Metric.INSTRUCTION_FOLLOWING, settings.coval_s2s_instruction_metric_id),
+            (Metric.INTERRUPTION_RATE, settings.coval_s2s_interruption_metric_id),
+            (Metric.CALL_LENGTH, settings.coval_s2s_call_length_metric_id),
+        )
+        if ident
+    }
+    agents: list[AgentSpec] = []
+    for spec in scenario_specs(settings):
+        if spec.family != family:
+            continue
+        metric_ids = dict(shared)
+        if spec.instruction_metric_id_attr:
+            judge = (getattr(settings, spec.instruction_metric_id_attr) or "").strip()
+            if not judge:
+                continue
+            metric_ids[Metric.INSTRUCTION_FOLLOWING] = judge
+        if not spec.uses_shared_metrics:
+            metric_ids = {}
+        agents.append(
+            replace(spec, metric_ids={**metric_ids, **spec.metric_ids}, uses_shared_metrics=False)
+        )
+    return agents
 
 
 def _days(since: datetime, until: datetime | None) -> tuple[datetime, datetime]:
@@ -308,19 +373,94 @@ async def find_candidates(
     return sorted(candidates, key=lambda c: (c.spec.provider, c.coval_run.create_time or start))
 
 
-async def coval_rows(
+async def coval_run_summary(
     client: httpx.AsyncClient, candidate: Candidate, named: frozenset[str]
-) -> dict[str, int] | None:
-    """Rows per metric a fresh import would store; None when the anchor metric is absent.
+) -> tuple[dict[str, Any], int]:
+    """Coval's run summary with one value per call, and how many calls were rescored.
 
+    Coval lists a rescored call once per scoring, old values included and unordered,
+    so each such call's current value is read from the call itself. Only the named
+    metrics are settled; a call Coval is still scoring is refused, not dropped.
+    """
+    spec = candidate.spec
+    headers = {"X-Coval-Workspace-Id": spec.workspace_id} if spec.workspace_id else None
+    resp = await client.get(f"/runs/{candidate.coval_run.run_id}", headers=headers)
+    resp.raise_for_status()
+    run: dict[str, Any] = resp.json()["run"]
+    results = run.get("results") or {}
+    metrics: dict[str, Any] = results.get("metrics") or {}
+    repeated = {
+        metric_id: {
+            call
+            for call, n in Counter(
+                value.get("simulation_output_id") for value in metrics[metric_id].get("values", [])
+            ).items()
+            if call and n > 1
+        }
+        for metric_id in {
+            ident for metric, ident in spec.metric_ids.items() if str(metric) in named
+        }
+        & metrics.keys()
+    }
+    rescored = sorted(set().union(*repeated.values()))
+    if not rescored:
+        return run, 0
+    current: dict[str, dict[str, tuple[Any, Any]]] = {}
+    for call in rescored:
+        resp = await client.get(
+            f"/simulations/{call}/metrics",
+            params={"page_size": 1000, "view": "BASIC"},
+            headers=headers,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        listed = [metric["metric_id"] for metric in body.get("metrics", [])]
+        if body.get("next_page_token") or len(listed) != len(set(listed)):
+            raise ValueError(f"call {call} does not list each of its metrics once")
+        current[call] = {
+            metric["metric_id"]: (metric.get("value"), metric.get("status"))
+            for metric in body["metrics"]
+        }
+    cleaned: dict[str, Any] = {}
+    for metric_id, calls in repeated.items():
+        kept: list[dict[str, Any]] = []
+        done: set[str] = set()
+        for value in metrics[metric_id].get("values", []):
+            call = value.get("simulation_output_id")
+            if call not in calls:
+                kept.append(value)
+                continue
+            if call in done:
+                continue
+            done.add(call)
+            if metric_id not in current[call]:
+                raise ValueError(f"call {call} no longer lists metric {metric_id}")
+            now, status = current[call][metric_id]
+            if now is None:
+                if status != "SKIPPED":
+                    raise ValueError(f"call {call}'s {metric_id} is {status}, not settled yet")
+                continue
+            if now not in [
+                v.get("value")
+                for v in metrics[metric_id]["values"]
+                if v.get("simulation_output_id") == call
+            ]:
+                raise ValueError(f"call {call}'s current {metric_id} is not a value the run lists")
+            kept.append({**value, "value": now})
+        cleaned[metric_id] = {**metrics[metric_id], "values": kept}
+    return {**run, "results": {**results, "metrics": {**metrics, **cleaned}}}, len(rescored)
+
+
+def coval_rows(
+    candidate: Candidate, run: dict[str, Any], named: frozenset[str]
+) -> dict[str, dict[str, float | None]] | None:
+    """Each metric's value per call as a fresh import of *run* would store it.
+
+    None when the anchor metric is absent; a call's value is None for a failed row.
     Built with ingest's own trimming and failed-row rules, so it cannot drift from
     what ``ingest_run`` writes.
     """
     spec, coval_run = candidate.spec, candidate.coval_run
-    headers = {"X-Coval-Workspace-Id": spec.workspace_id} if spec.workspace_id else None
-    resp = await client.get(f"/runs/{coval_run.run_id}", headers=headers)
-    resp.raise_for_status()
-    run = resp.json()["run"]
     metrics = (run.get("results") or {}).get("metrics") or {}
     anchor = candidate.condition.required
     anchor_values = metric_values(metrics, spec.metric_ids.get(anchor))
@@ -339,16 +479,42 @@ async def coval_rows(
     by_metric = _rows_by_metric(
         spec=spec, run_pk=1, coval_run=coval_run, run=run, writable=writable, local={}
     )
-    return {str(metric): len(rows) for metric, rows in by_metric.items() if rows}
+    rows_now: dict[str, dict[str, float | None]] = {}
+    for metric, rows in by_metric.items():
+        if not rows:
+            continue
+        per_call = {str(row.audio_filename): row.metric_value for row in rows}
+        if len(per_call) != len(rows):
+            raise ValueError(f"{metric} lists a call more than once on {coval_run.run_id}")
+        rows_now[str(metric)] = per_call
+    return rows_now
+
+
+def _moved(stored: Mapping[str, float], now: Mapping[str, float | None]) -> int:
+    """How many calls hold a different value than a fresh import would store."""
+    fresh = {call: value for call, value in now.items() if value is not None}
+    return sum(
+        1
+        for call in stored.keys() | fresh.keys()
+        if call not in stored
+        or call not in fresh
+        or not math.isclose(stored[call], fresh[call], rel_tol=1e-9, abs_tol=1e-6)
+    )
 
 
 def decide(
-    stored: Mapping[int, StoredRun], named: frozenset[str], rows_now: Mapping[str, int] | None
+    stored: Mapping[int, StoredRun],
+    named: frozenset[str],
+    rows_now: Mapping[str, Mapping[str, float | None]] | None,
+    may_change: frozenset[str] | None = None,
 ) -> tuple[str, str]:
     """(action, reason): replace, finish (swap only), unchanged, or refuse.
 
-    A run is unchanged only when every named metric already holds the rows a fresh
-    import would write; matching call counts alone miss a metric cut short.
+    With ``may_change``, a run that differs from Coval on any other metric is refused.
+
+    A run is unchanged only when every named metric already holds the rows and the
+    values a fresh import would write; matching call counts alone miss a metric cut
+    short, and matching row counts miss a call Coval rescored.
     """
     if not stored:
         return "refuse", "nothing stored; the normal fetch imports it"
@@ -360,12 +526,28 @@ def decide(
     if held != named:
         return "refuse", f"stored metrics {sorted(held)} differ from --metric {sorted(named)}"
     newest = stored[max(stored)]
-    if newest.rows == dict(rows_now):
-        if len(stored) == 1:
-            return "unchanged", "already matches Coval"
-        return "finish", "an earlier --apply wrote the new run but did not swap"
-    short = sorted(m for m in named if newest.rows.get(m) != rows_now[m])
-    return "replace", f"rows differ from Coval on {short}"
+    short = sorted(m for m in named if newest.rows.get(m) != len(rows_now[m]))
+    moved = {m: n for m in sorted(named) if (n := _moved(newest.values.get(m, {}), rows_now[m]))}
+    if may_change is not None:
+        together = {
+            m
+            for m in named
+            if sum(run.rows.get(m, 0) for run in stored.values()) != len(rows_now[m])
+            or _moved(
+                {call: v for run in stored.values() for call, v in run.values.get(m, {}).items()},
+                rows_now[m],
+            )
+        }
+        if others := sorted(({*short, *moved} & together) - may_change):
+            return "refuse", f"{others} differ from Coval too, beyond {sorted(may_change)}"
+    if short:
+        return "replace", f"rows differ from Coval on {short}"
+    if moved:
+        calls = ", ".join(f"{m} ({n} calls)" for m, n in moved.items())
+        return "replace", f"values differ from Coval on {calls}"
+    if len(stored) == 1:
+        return "unchanged", "already matches Coval"
+    return "finish", "an earlier --apply wrote the new run but did not swap"
 
 
 def _describe(stored: Mapping[int, StoredRun]) -> str:
@@ -402,6 +584,8 @@ async def _apply(
     stored: Mapping[int, StoredRun],
     named: frozenset[str],
     artifact_client: storage.Client,
+    run_summary: dict[str, Any],
+    expected: Mapping[str, Mapping[str, float | None]] | None,
 ) -> str:
     spec, coval_run = candidate.spec, candidate.coval_run
     bucket = settings.benchmark_artifact_bucket
@@ -426,6 +610,7 @@ async def _apply(
             keep=keep,
             replace={run_id: run for run_id, run in stored.items() if run_id != keep},
             named=named,
+            expected=expected,
         )
         return f"swapped in run {keep}"
     captured = [run.captured_at for run in stored.values() if run.captured_at is not None]
@@ -447,6 +632,7 @@ async def _apply(
         import_generation=generation,
         rebuild_rollup=False,
         captured_at=min(captured) if captured else None,
+        run_summary=run_summary,
     )
     new_claim = await asyncio.to_thread(
         read_import_run_claim, artifact_client, bucket, identity, generation
@@ -467,6 +653,7 @@ async def _apply(
                 keep=new_claim.run_id,
                 replace=stored,
                 named=named,
+                expected=expected,
             )
             return f"replaced by run {new_claim.run_id} ({status})"
         except (SwapRefused, psycopg.Error) as exc:
@@ -499,6 +686,7 @@ async def reimport(
     room: Condition | None,
     coval_run_ids: frozenset[str],
     metrics: frozenset[str],
+    may_change: frozenset[str] | None = None,
     apply: bool,
     settings: Settings,
 ) -> int:
@@ -509,11 +697,10 @@ async def reimport(
     problems = 0
     async with coval_client(settings) as client, lifespan_pool(settings) as pool:
         models = await fetch_models(pool)
-        family = scenario_family(scenario)
         specs = [
             spec
-            for spec in platform_specs(settings, models)
-            if spec.family == family and (provider is None or spec.provider == provider)
+            for spec in scenario_agents(settings, models, scenario)
+            if provider is None or spec.provider == provider
         ]
         writer = RunWriter(pool)
         artifact_client = storage.Client() if apply else None
@@ -545,11 +732,14 @@ async def reimport(
                     )
                     problems += 1
                     continue
+                rows_now = None
                 try:
                     stored = await stored_runs(pool, candidate.spec.provider, run.run_id)
-                    rows_now = await coval_rows(client, candidate, metrics)
-                    action, reason = decide(stored, metrics, rows_now)
-                    click.echo(f"{label}: {action} ({reason}) | {_describe(stored)}")
+                    summary, rescored = await coval_run_summary(client, candidate, metrics)
+                    rows_now = coval_rows(candidate, summary, metrics)
+                    action, reason = decide(stored, metrics, rows_now, may_change)
+                    note = f" | {rescored} rescored calls read one by one" if rescored else ""
+                    click.echo(f"{label}: {action} ({reason}) | {_describe(stored)}{note}")
                     if action == "refuse":
                         problems += 1
                     if artifact_client is None or action not in ("replace", "finish"):
@@ -564,6 +754,8 @@ async def reimport(
                         stored=stored,
                         named=metrics,
                         artifact_client=artifact_client,
+                        run_summary=summary,
+                        expected=rows_now,
                     )
                 except (
                     SwapRefused,
@@ -575,11 +767,14 @@ async def reimport(
                     ValueError,
                 ) as exc:
                     outcome = f"refused: {type(exc).__name__}: {exc}"
+                after = await stored_runs(pool, candidate.spec.provider, run.run_id)
                 if outcome.startswith("refused"):
                     problems += 1
                 else:
                     applied += 1
-                after = await stored_runs(pool, candidate.spec.provider, run.run_id)
+                    if decide(after, metrics, rows_now)[0] != "unchanged":
+                        problems += 1
+                        outcome += "; the stored rows still differ from Coval"
                 click.echo(f"  -> {outcome} | {_describe(after)}")
         finally:
             if applied:
@@ -592,7 +787,7 @@ async def reimport(
 
 
 @click.command(name="reimport-s2s")
-@click.option("--scenario", required=True, type=click.Choice(PLATFORM_SLUGS))
+@click.option("--scenario", required=True, type=click.Choice((*SCENARIO_SLUGS, *PLATFORM_SLUGS)))
 @click.option("--since", required=True, type=click.DateTime(["%Y-%m-%d"]), help="First day (UTC).")
 @click.option("--until", type=click.DateTime(["%Y-%m-%d"]), help="Last day (UTC), inclusive.")
 @click.option("--provider")
@@ -606,6 +801,13 @@ async def reimport(
     type=click.Choice([metric.value for metric in Metric]),
     help="Every metric the runs store; a run storing any other set is refused. Repeatable.",
 )
+@click.option(
+    "--only-changed",
+    "only_changed",
+    multiple=True,
+    type=click.Choice([metric.value for metric in Metric]),
+    help="Refuse a run that differs from Coval on any metric but these. Repeatable.",
+)
 @click.option("--apply", is_flag=True, default=False, help="Write; without it this is a dry run.")
 def reimport_s2s(
     scenario: str,
@@ -615,6 +817,7 @@ def reimport_s2s(
     room: str | None,
     coval_run_ids: tuple[str, ...],
     metrics: tuple[str, ...],
+    only_changed: tuple[str, ...],
     apply: bool,
 ) -> None:
     """Replace stored S2S runs with a fresh read of the same Coval runs."""
@@ -631,6 +834,7 @@ def reimport_s2s(
             room=Condition(room) if room else None,
             coval_run_ids=frozenset(coval_run_ids),
             metrics=frozenset(metrics),
+            may_change=frozenset(only_changed) if only_changed else None,
             apply=apply,
             settings=settings,
         )
