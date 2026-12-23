@@ -57,6 +57,7 @@ _NOW = datetime(2026, 11, 8, tzinfo=UTC)
 _SHA = "a" * 64
 _METRICS = (Metric.CALL_LENGTH, Metric.CHARACTER_ERROR_RATE)
 _NAMED = frozenset(str(m) for m in _METRICS)
+_ALL = frozenset({"V2V", "CallLength", "CharacterErrorRate"})
 
 
 def _dsn(conn: psycopg.Connection[Any]) -> str:
@@ -375,7 +376,7 @@ async def test_coval_rows_follows_ingest_including_failed_latency_rows() -> None
     }
     named = frozenset({"V2V", "CallLength", "CharacterErrorRate"})
     async with _client(metrics, ["s1", "s2", "s3"]) as client:
-        run, rescored = await coval_run_summary(client, candidate)
+        run, rescored = await coval_run_summary(client, candidate, _ALL)
     rows = coval_rows(candidate, run, named)
     assert rescored == 0
     assert rows is not None
@@ -386,7 +387,7 @@ async def test_coval_rows_follows_ingest_including_failed_latency_rows() -> None
     else:
         assert counts == {"V2V": 3, "CallLength": 3, "CharacterErrorRate": 3}
     async with _client({}, ["s1"]) as client:
-        run, _ = await coval_run_summary(client, candidate)
+        run, _ = await coval_run_summary(client, candidate, _ALL)
     assert coval_rows(candidate, run, named) is None
 
 
@@ -408,7 +409,7 @@ async def test_a_rescored_call_keeps_only_its_current_value() -> None:
     calls = {"s1": [{"metric_id": "lat", "value": 0.3625}, {"metric_id": "len", "value": 60.0}]}
     seen: list[str] = []
     async with _client(metrics, ["s1", "s2"], calls, seen) as client:
-        run, rescored = await coval_run_summary(client, candidate)
+        run, rescored = await coval_run_summary(client, candidate, _ALL)
 
     assert rescored == 1
     assert seen == ["/runs/R1", "/simulations/s1/metrics"]
@@ -431,7 +432,7 @@ async def test_a_rescored_call_with_no_current_value_loses_its_latency() -> None
     }
     calls = {"s1": [{"metric_id": "lat", "value": None, "status": "SKIPPED"}]}
     async with _client(metrics, ["s1", "s2"], calls) as client:
-        run, _ = await coval_run_summary(client, candidate)
+        run, _ = await coval_run_summary(client, candidate, _ALL)
 
     assert run["results"]["metrics"]["lat"]["values"] == _scored("s2", 0.9)
     rows = coval_rows(candidate, run, frozenset({"V2V", "CallLength", "CharacterErrorRate"}))
@@ -443,6 +444,7 @@ async def test_a_rescored_call_with_no_current_value_loses_its_latency() -> None
     "current",
     [
         [{"metric_id": "lat", "value": 0.7}],
+        [{"metric_id": "lat", "value": None, "status": "IN_PROGRESS"}],
         [{"metric_id": "len", "value": 60.0}],
         [{"metric_id": "lat", "value": 0.3625}, {"metric_id": "lat", "value": 0.5333}],
     ],
@@ -455,7 +457,7 @@ async def test_a_rescored_call_coval_cannot_settle_is_refused(
     metrics = {"lat": {"values": _scored("s1", 0.5333, 0.3625)}, "len": _values("s1")}
     async with _client(metrics, ["s1"], {"s1": current}) as client:
         with pytest.raises(ValueError, match="s1"):
-            await coval_run_summary(client, candidate)
+            await coval_run_summary(client, candidate, _ALL)
 
 
 @pytest.mark.asyncio
@@ -710,3 +712,36 @@ async def test_apply_leaves_a_run_alone_when_another_metric_would_change(
     assert problems == 1
     applied.assert_not_awaited()
     assert "refuse (['CallLength'] differ from Coval too, beyond ['V2V'])" in out
+
+
+@pytest.mark.asyncio
+async def test_a_metric_the_reimport_does_not_name_is_left_as_coval_lists_it() -> None:
+    candidate = _candidate("s2s-id-roulette-quiet-room-v1")
+    metrics = {"lat": {"values": _scored("s1", 0.5333, 0.3625)}, "len": _values("s1")}
+    seen: list[str] = []
+    async with _client(metrics, ["s1"], {}, seen) as client:
+        run, rescored = await coval_run_summary(client, candidate, frozenset({"CallLength"}))
+
+    assert (rescored, seen) == (0, ["/runs/R1"])
+    assert run["results"]["metrics"] == metrics
+
+
+def test_decide_allows_a_coval_run_stored_across_two_rows() -> None:
+    older = StoredRun(
+        run_id=1,
+        calls=3,
+        counts={("CallLength", "succeeded"): 3},
+        values={"CallLength": {f"R1/s{i}": 1.0 for i in range(3)}},
+    )
+    newer = StoredRun(
+        run_id=2,
+        calls=3,
+        counts={("CharacterErrorRate", "succeeded"): 3},
+        values={"CharacterErrorRate": {f"R1/s{i}": 533.3 for i in range(3)}},
+    )
+    fresh = {**_now(_FULL), "CharacterErrorRate": _now(_FULL, value=362.5)["CharacterErrorRate"]}
+
+    assert decide({1: older, 2: newer}, _NAMED, fresh, frozenset({"CharacterErrorRate"}))[0] == (
+        "replace"
+    )
+    assert decide({1: older, 2: newer}, _NAMED, fresh, frozenset({"CallLength"}))[0] == "refuse"

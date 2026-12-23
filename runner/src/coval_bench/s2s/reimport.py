@@ -367,12 +367,13 @@ async def find_candidates(
 
 
 async def coval_run_summary(
-    client: httpx.AsyncClient, candidate: Candidate
+    client: httpx.AsyncClient, candidate: Candidate, named: frozenset[str]
 ) -> tuple[dict[str, Any], int]:
     """Coval's run summary with one value per call, and how many calls were rescored.
 
     Coval lists a rescored call once per scoring, old values included and unordered,
-    so each such call's current value is read from the call itself.
+    so each such call's current value is read from the call itself. Only the named
+    metrics are settled; a call Coval is still scoring is refused, not dropped.
     """
     spec = candidate.spec
     headers = {"X-Coval-Workspace-Id": spec.workspace_id} if spec.workspace_id else None
@@ -389,12 +390,15 @@ async def coval_run_summary(
             ).items()
             if call and n > 1
         }
-        for metric_id in set(spec.metric_ids.values()) & metrics.keys()
+        for metric_id in {
+            ident for metric, ident in spec.metric_ids.items() if str(metric) in named
+        }
+        & metrics.keys()
     }
     rescored = sorted(set().union(*repeated.values()))
     if not rescored:
         return run, 0
-    current: dict[str, dict[str, Any]] = {}
+    current: dict[str, dict[str, tuple[Any, Any]]] = {}
     for call in rescored:
         resp = await client.get(
             f"/simulations/{call}/metrics",
@@ -406,7 +410,10 @@ async def coval_run_summary(
         listed = [metric["metric_id"] for metric in body.get("metrics", [])]
         if body.get("next_page_token") or len(listed) != len(set(listed)):
             raise ValueError(f"call {call} does not list each of its metrics once")
-        current[call] = {metric["metric_id"]: metric.get("value") for metric in body["metrics"]}
+        current[call] = {
+            metric["metric_id"]: (metric.get("value"), metric.get("status"))
+            for metric in body["metrics"]
+        }
     cleaned: dict[str, Any] = {}
     for metric_id, calls in repeated.items():
         kept: list[dict[str, Any]] = []
@@ -421,8 +428,10 @@ async def coval_run_summary(
             done.add(call)
             if metric_id not in current[call]:
                 raise ValueError(f"call {call} no longer lists metric {metric_id}")
-            now = current[call][metric_id]
+            now, status = current[call][metric_id]
             if now is None:
+                if status != "SKIPPED":
+                    raise ValueError(f"call {call}'s {metric_id} is {status}, not settled yet")
                 continue
             if now not in [
                 v.get("value")
@@ -512,8 +521,18 @@ def decide(
     newest = stored[max(stored)]
     short = sorted(m for m in named if newest.rows.get(m) != len(rows_now[m]))
     moved = {m: n for m in sorted(named) if (n := _moved(newest.values.get(m, {}), rows_now[m]))}
-    if may_change is not None and (others := sorted({*short, *moved} - may_change)):
-        return "refuse", f"{others} differ from Coval too, beyond {sorted(may_change)}"
+    if may_change is not None:
+        together = {
+            m
+            for m in named
+            if sum(run.rows.get(m, 0) for run in stored.values()) != len(rows_now[m])
+            or _moved(
+                {call: v for run in stored.values() for call, v in run.values.get(m, {}).items()},
+                rows_now[m],
+            )
+        }
+        if others := sorted(({*short, *moved} & together) - may_change):
+            return "refuse", f"{others} differ from Coval too, beyond {sorted(may_change)}"
     if short:
         return "replace", f"rows differ from Coval on {short}"
     if moved:
@@ -706,7 +725,7 @@ async def reimport(
                 rows_now = None
                 try:
                     stored = await stored_runs(pool, candidate.spec.provider, run.run_id)
-                    summary, rescored = await coval_run_summary(client, candidate)
+                    summary, rescored = await coval_run_summary(client, candidate, metrics)
                     rows_now = coval_rows(candidate, summary, metrics)
                     action, reason = decide(stored, metrics, rows_now, may_change)
                     note = f" | {rescored} rescored calls read one by one" if rescored else ""
