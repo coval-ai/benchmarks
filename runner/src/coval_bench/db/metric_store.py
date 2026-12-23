@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+
 import psycopg
 import psycopg.rows
 from psycopg_pool import AsyncConnectionPool
@@ -12,6 +14,7 @@ from pydantic import BaseModel
 
 from coval_bench.config import Settings
 from coval_bench.registries import Visibility
+from coval_bench.registries.metrics import Metric
 
 MetricPool = AsyncConnectionPool[psycopg.AsyncConnection[psycopg.rows.DictRow]]
 
@@ -24,6 +27,15 @@ class RegisteredMetric(BaseModel):
     visibility: Visibility
     collected: bool
     shared_with: list[str] | None = None
+
+
+def switched_on(metrics: Iterable[RegisteredMetric]) -> frozenset[str]:
+    """The codes a run can score: every collected one, and any of ours with no row yet."""
+    rows = list(metrics)
+    known = {m.code for m in rows}
+    return frozenset(
+        {m.code for m in rows if m.collected} | {m.value for m in Metric if m.value not in known}
+    )
 
 
 class MetricStore:

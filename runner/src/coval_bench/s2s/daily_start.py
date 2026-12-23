@@ -20,7 +20,7 @@ from google.auth.exceptions import GoogleAuthError
 
 from coval_bench.config import Settings, get_settings
 from coval_bench.db.conn import lifespan_pool
-from coval_bench.db.metric_store import MetricStore
+from coval_bench.db.metric_store import MetricStore, switched_on
 from coval_bench.db.registry_store import ModelRecord, RegistryStore
 from coval_bench.logging import configure_logging
 from coval_bench.registries import Benchmark
@@ -218,7 +218,7 @@ async def _collected(settings: Settings) -> tuple[list[ModelRecord], frozenset[s
     """The models to run, and the codes of the metrics that are on."""
     async with lifespan_pool(settings) as pool:
         models = daily_models(await RegistryStore(pool).list_models())
-        metrics = frozenset(m.code for m in await MetricStore(pool).metrics() if m.collected)
+        metrics = switched_on(await MetricStore(pool).metrics())
     return models, metrics
 
 
