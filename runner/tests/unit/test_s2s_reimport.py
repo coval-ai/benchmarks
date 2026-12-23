@@ -22,6 +22,7 @@ from coval_bench.db.models import (
     Benchmark,
     MetricEvaluation,
     MetricExecutor,
+    MetricValue,
     Observation,
     ObservationSourceKind,
     ObservationStatus,
@@ -30,6 +31,7 @@ from coval_bench.db.models import (
 )
 from coval_bench.db.writer import RunWriter
 from coval_bench.registries import Metric
+from coval_bench.registries.metrics import MetricValueRole
 from coval_bench.s2s.conditions import condition_for
 from coval_bench.s2s.coval_runs import CovalRun
 from coval_bench.s2s.reimport import (
@@ -37,6 +39,7 @@ from coval_bench.s2s.reimport import (
     StoredRun,
     SwapRefused,
     coval_rows,
+    coval_run_summary,
     decide,
     discard_run,
     scenario_agents,
@@ -215,12 +218,17 @@ async def test_swap_refuses_to_replace_the_kept_run(pg_conn: psycopg.Connection[
         await pool.close()
 
 
-def _run(run_id: int, rows: dict[str, int]) -> StoredRun:
+def _run(run_id: int, rows: dict[str, int], value: float = 1.0) -> StoredRun:
     return StoredRun(
         run_id=run_id,
         calls=max(rows.values()),
         counts={(metric, "succeeded"): n for metric, n in rows.items()},
+        values={metric: {f"R1/s{i}": value for i in range(n)} for metric, n in rows.items()},
     )
+
+
+def _now(rows: dict[str, int], value: float = 1.0) -> dict[str, dict[str, float | None]]:
+    return {metric: {f"R1/s{i}": value for i in range(n)} for metric, n in rows.items()}
 
 
 _FULL = {"CallLength": 3, "CharacterErrorRate": 3}
@@ -241,7 +249,31 @@ _CUT = {"CallLength": 3, "CharacterErrorRate": 2}
     ],
 )
 def test_decide(stored: dict[int, StoredRun], rows_now: dict[str, int] | None, action: str) -> None:
-    assert decide(stored, _NAMED, rows_now)[0] == action
+    assert decide(stored, _NAMED, None if rows_now is None else _now(rows_now))[0] == action
+
+
+def test_decide_replaces_a_run_whose_values_coval_rescored() -> None:
+    assert decide({1: _run(1, _FULL, value=533.3)}, _NAMED, _now(_FULL, value=362.5)) == (
+        "replace",
+        "values differ from Coval on CallLength (3 calls), CharacterErrorRate (3 calls)",
+    )
+    stale, fresh = _run(1, _FULL, value=533.3), _run(2, _FULL, value=362.5)
+    assert decide({1: stale, 2: fresh}, _NAMED, _now(_FULL, value=362.5))[0] == "finish"
+    assert decide({1: fresh, 2: stale}, _NAMED, _now(_FULL, value=362.5))[0] == "replace"
+
+
+def test_decide_counts_a_call_that_gained_or_lost_its_value() -> None:
+    scored = {"V2V": {"R1/s0": 400.0, "R1/s1": 362.5}}
+    unscored: dict[str, dict[str, float | None]] = {"V2V": {"R1/s0": 400.0, "R1/s1": None}}
+    named = frozenset({"V2V"})
+    counts: dict[tuple[str, str], int] = {("V2V", "succeeded"): 1, ("V2V", "failed"): 1}
+    failed = StoredRun(run_id=1, calls=2, counts=counts, values={"V2V": {"R1/s0": 400.0}})
+
+    assert decide({1: failed}, named, scored) == (
+        "replace",
+        "values differ from Coval on V2V (1 calls)",
+    )
+    assert decide({1: failed}, named, unscored)[0] == "unchanged"
 
 
 @pytest.mark.asyncio
@@ -307,10 +339,23 @@ def _candidate(dataset_id: str) -> Candidate:
     )
 
 
-def _client(metrics: dict[str, Any], output_ids: list[str]) -> httpx.AsyncClient:
+def _client(
+    metrics: dict[str, Any],
+    output_ids: list[str],
+    calls: dict[str, list[dict[str, Any]]] | None = None,
+    seen: list[str] | None = None,
+) -> httpx.AsyncClient:
     body = {"run": {"results": {"metrics": metrics, "output_ids": output_ids}}}
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json=body))
-    return httpx.AsyncClient(transport=transport, base_url="https://coval.test")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request.url.path)
+        if request.url.path.startswith("/simulations/"):
+            call = request.url.path.split("/")[2]
+            return httpx.Response(200, json={"metrics": (calls or {})[call]})
+        return httpx.Response(200, json=body)
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="https://coval.test")
 
 
 def _values(*ids: str, value: float = 1.0) -> dict[str, Any]:
@@ -327,15 +372,140 @@ async def test_coval_rows_follows_ingest_including_failed_latency_rows() -> None
     }
     named = frozenset({"V2V", "CallLength", "CharacterErrorRate"})
     async with _client(metrics, ["s1", "s2", "s3"]) as client:
-        rows = await coval_rows(client, candidate, named)
+        run, rescored = await coval_run_summary(client, candidate)
+    rows = coval_rows(candidate, run, named)
+    assert rescored == 0
     assert rows is not None
-    assert rows["V2V"] == 3
+    assert rows["V2V"] == {"R1/s1": 1000.0, "R1/s2": 1000.0, "R1/s3": None}
+    counts = {metric: len(per_call) for metric, per_call in rows.items()}
     if candidate.condition.required is Metric.V2V:
-        assert rows == {"V2V": 3, "CallLength": 2, "CharacterErrorRate": 2}
+        assert counts == {"V2V": 3, "CallLength": 2, "CharacterErrorRate": 2}
     else:
-        assert rows == {"V2V": 3, "CallLength": 3, "CharacterErrorRate": 3}
+        assert counts == {"V2V": 3, "CallLength": 3, "CharacterErrorRate": 3}
     async with _client({}, ["s1"]) as client:
-        assert await coval_rows(client, candidate, named) is None
+        run, _ = await coval_run_summary(client, candidate)
+    assert coval_rows(candidate, run, named) is None
+
+
+def _scored(call: str, *values: float) -> list[dict[str, Any]]:
+    return [{"simulation_output_id": call, "value": value} for value in values]
+
+
+@pytest.mark.asyncio
+async def test_a_rescored_call_keeps_only_its_current_value() -> None:
+    candidate = _candidate("s2s-id-roulette-quiet-room-v1")
+    metrics = {
+        "lat": {
+            "metric_name": "Latency",
+            "values": [*_scored("s1", 0.5333, 0.3625, 0.3625), *_scored("s2", 0.9)],
+        },
+        "len": _values("s1", "s2", value=60.0),
+        "cer": _values("s1", "s2", value=0.1),
+    }
+    calls = {"s1": [{"metric_id": "lat", "value": 0.3625}, {"metric_id": "len", "value": 60.0}]}
+    seen: list[str] = []
+    async with _client(metrics, ["s1", "s2"], calls, seen) as client:
+        run, rescored = await coval_run_summary(client, candidate)
+
+    assert rescored == 1
+    assert seen == ["/runs/R1", "/simulations/s1/metrics"]
+    latency = run["results"]["metrics"]["lat"]
+    assert latency["metric_name"] == "Latency"
+    assert latency["values"] == [*_scored("s1", 0.3625), *_scored("s2", 0.9)]
+    assert run["results"]["metrics"]["len"] == metrics["len"]
+    rows = coval_rows(candidate, run, frozenset({"V2V", "CallLength", "CharacterErrorRate"}))
+    assert rows is not None
+    assert rows["V2V"] == {"R1/s1": 362.5, "R1/s2": 900.0}
+
+
+@pytest.mark.asyncio
+async def test_a_rescored_call_with_no_current_value_loses_its_latency() -> None:
+    candidate = _candidate("s2s-id-roulette-quiet-room-v1")
+    metrics = {
+        "lat": {"values": [*_scored("s1", 0.5333, 0.5333), *_scored("s2", 0.9)]},
+        "len": _values("s1", "s2", value=60.0),
+        "cer": _values("s1", "s2", value=0.1),
+    }
+    calls = {"s1": [{"metric_id": "lat", "value": None, "status": "SKIPPED"}]}
+    async with _client(metrics, ["s1", "s2"], calls) as client:
+        run, _ = await coval_run_summary(client, candidate)
+
+    assert run["results"]["metrics"]["lat"]["values"] == _scored("s2", 0.9)
+    rows = coval_rows(candidate, run, frozenset({"V2V", "CallLength", "CharacterErrorRate"}))
+    assert rows is not None
+    assert rows["V2V"] == {"R1/s1": None, "R1/s2": 900.0}
+
+
+@pytest.mark.parametrize(
+    "current",
+    [
+        [{"metric_id": "lat", "value": 0.7}],
+        [{"metric_id": "len", "value": 60.0}],
+        [{"metric_id": "lat", "value": 0.3625}, {"metric_id": "lat", "value": 0.5333}],
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_rescored_call_coval_cannot_settle_is_refused(
+    current: list[dict[str, Any]],
+) -> None:
+    candidate = _candidate("s2s-id-roulette-quiet-room-v1")
+    metrics = {"lat": {"values": _scored("s1", 0.5333, 0.3625)}, "len": _values("s1")}
+    async with _client(metrics, ["s1"], {"s1": current}) as client:
+        with pytest.raises(ValueError, match="s1"):
+            await coval_run_summary(client, candidate)
+
+
+@pytest.mark.asyncio
+async def test_stored_runs_carry_each_calls_value(pg_conn: psycopg.Connection[Any]) -> None:
+    pool = await _pool(pg_conn)
+    try:
+        writer = RunWriter(pool)
+        run = await writer.start_run(
+            dataset_id="s2s-id-roulette-quiet-room-v1", dataset_sha256=_SHA, scheduled_at=_NOW
+        )
+        assert run.id is not None
+        await _call(writer, run.id, "R1/s0", metrics=(Metric.CHARACTER_ERROR_RATE,))
+        await _call(writer, run.id, "R1/s1", metrics=(Metric.CHARACTER_ERROR_RATE,))
+        for sample, value in (("R1/s0", 61.5), ("R1/s1", 70.0)):
+            async with pool.connection() as conn, conn.cursor() as cur:
+                await cur.execute(
+                    "SELECT id FROM benchmarks_v2.benchmark_observations WHERE sample_id = %s",
+                    (sample,),
+                )
+                row = await cur.fetchone()
+            assert row is not None
+            queued = await writer.insert_metric_evaluation(
+                MetricEvaluation(
+                    observation_id=row["id"],
+                    metric_type=str(Metric.CALL_LENGTH),
+                    metric_version="v1",
+                    executor=MetricExecutor.INLINE,
+                    status=ProcessingStatus.QUEUED,
+                )
+            )
+            assert queued.id is not None
+            await writer.start_metric_evaluation_exact(queued.id, started_at=_NOW)
+            await writer.complete_metric_evaluation(
+                queued.id,
+                values=[
+                    MetricValue(
+                        metric_evaluation_id=queued.id,
+                        value_key="primary",
+                        unit="seconds",
+                        value=value,
+                        value_role=MetricValueRole.PRIMARY,
+                    )
+                ],
+                finished_at=_NOW,
+            )
+        await writer.finish_run(run.id, status=RunStatus.SUCCEEDED)
+
+        stored = await stored_runs(pool, "vapi", "R1")
+
+        assert stored[run.id].values == {"CallLength": {"R1/s0": 61.5, "R1/s1": 70.0}}
+        assert stored[run.id].rows == {"CallLength": 2, "CharacterErrorRate": 2}
+    finally:
+        await pool.close()
 
 
 @pytest.mark.asyncio

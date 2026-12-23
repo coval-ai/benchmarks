@@ -509,6 +509,7 @@ async def ingest_run(
     import_claim: ImportRunClaim | None = None,
     rebuild_rollup: bool = True,
     captured_at: datetime | None = None,
+    run_summary: dict[str, Any] | None = None,
 ) -> RunStatus | None:
     """Ingest one Coval run into its own run row; None means skipped, nothing written.
 
@@ -525,9 +526,11 @@ async def ingest_run(
     run_pk: int | None = None
     headers = {"X-Coval-Workspace-Id": workspace_id} if workspace_id else None
     try:
-        resp = await client.get(f"/runs/{coval_run.run_id}", headers=headers)
-        resp.raise_for_status()
-        run = cast("dict[str, Any]", resp.json()["run"])
+        run = run_summary
+        if run is None:
+            resp = await client.get(f"/runs/{coval_run.run_id}", headers=headers)
+            resp.raise_for_status()
+            run = cast("dict[str, Any]", resp.json()["run"])
         metrics = cast("dict[str, Any]", (run.get("results") or {}).get("metrics") or {})
         anchor = condition.required
         anchor_values = metric_values(metrics, metric_ids.get(anchor))
