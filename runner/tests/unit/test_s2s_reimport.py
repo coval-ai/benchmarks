@@ -176,6 +176,47 @@ async def test_swap_deletes_exactly_the_replaced_runs(pg_conn: psycopg.Connectio
 
 
 @pytest.mark.asyncio
+async def test_swap_keeps_the_old_run_when_the_new_one_holds_a_wrong_value(
+    pg_conn: psycopg.Connection[Any],
+) -> None:
+    pool = await _pool(pg_conn)
+    try:
+        writer = RunWriter(pool)
+        old = await _stored_run(writer, "R1", calls=2)
+        new = await _stored_run(writer, "R1", calls=2)
+        stored = await stored_runs(pool, "vapi", "R1")
+        unscored: dict[str, dict[str, float | None]] = {
+            metric: {"R1/s0": None, "R1/s1": None} for metric in _NAMED
+        }
+        scored = {**unscored, "CallLength": {"R1/s0": None, "R1/s1": 60.0}}
+
+        with pytest.raises(SwapRefused, match=r"CallLength \(1 calls\)"):
+            await swap_runs(
+                pool,
+                provider="vapi",
+                coval_run_id="R1",
+                keep=new,
+                replace={old: stored[old]},
+                named=_NAMED,
+                expected=scored,
+            )
+        assert await stored_runs(pool, "vapi", "R1") == stored
+
+        await swap_runs(
+            pool,
+            provider="vapi",
+            coval_run_id="R1",
+            keep=new,
+            replace={old: stored[old]},
+            named=_NAMED,
+            expected=unscored,
+        )
+        assert await stored_runs(pool, "vapi", "R1") == {new: stored[new]}
+    finally:
+        await pool.close()
+
+
+@pytest.mark.asyncio
 async def test_swap_changes_nothing_when_the_old_rows_moved(
     pg_conn: psycopg.Connection[Any],
 ) -> None:
@@ -745,3 +786,21 @@ def test_decide_allows_a_coval_run_stored_across_two_rows() -> None:
         "replace"
     )
     assert decide({1: older, 2: newer}, _NAMED, fresh, frozenset({"CallLength"}))[0] == "refuse"
+
+
+def test_scenario_agents_leave_out_the_shared_ids_an_agent_opts_out_of(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own = AgentSpec(
+        provider="rime",
+        model="prism",
+        agent_id="W1",
+        family="s2s-workflow-bank",
+        metric_ids={Metric.V2V: "OWN"},
+        uses_shared_metrics=False,
+    )
+    monkeypatch.setattr(reimport_module, "scenario_specs", lambda _settings: (own,))
+
+    (agent,) = scenario_agents(_scenario_settings(), [], "workflow-bank")
+
+    assert agent.metric_ids == {Metric.V2V: "OWN"}

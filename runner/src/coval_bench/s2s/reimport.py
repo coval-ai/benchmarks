@@ -208,12 +208,13 @@ async def swap_runs(
     keep: int,
     replace: Mapping[int, StoredRun],
     named: frozenset[str],
+    expected: Mapping[str, Mapping[str, float | None]] | None = None,
 ) -> None:
     """Delete the replaced runs in one transaction, or change nothing.
 
     The replaced runs must still hold exactly the rows they were planned with, the
-    kept run must hold every named metric, and afterwards only ``keep`` may hold rows
-    for the Coval run.
+    kept run must hold every named metric and, given ``expected``, each call's value
+    as Coval lists it, and afterwards only ``keep`` may hold rows for the Coval run.
     """
     old = sorted(replace)
     if not old or keep in replace:
@@ -240,6 +241,10 @@ async def swap_runs(
             raise SwapRefused(
                 f"run {keep} holds {sorted(before[keep].metrics)}, not every named metric"
             )
+        if expected is not None:
+            verdict, reason = decide({keep: before[keep]}, named, expected)
+            if verdict != "unchanged":
+                raise SwapRefused(f"run {keep} does not hold what Coval lists: {reason}")
         await cur.execute("DELETE FROM benchmarks_v2.runs WHERE id = ANY(%(ids)s)", {"ids": old})
         if cur.rowcount != len(old):
             raise SwapRefused(f"deleted {cur.rowcount} runs, expected {len(old)}")
@@ -293,6 +298,8 @@ def scenario_agents(
             if not judge:
                 continue
             metric_ids[Metric.INSTRUCTION_FOLLOWING] = judge
+        if not spec.uses_shared_metrics:
+            metric_ids = {}
         agents.append(
             replace(spec, metric_ids={**metric_ids, **spec.metric_ids}, uses_shared_metrics=False)
         )
@@ -578,6 +585,7 @@ async def _apply(
     named: frozenset[str],
     artifact_client: storage.Client,
     run_summary: dict[str, Any],
+    expected: Mapping[str, Mapping[str, float | None]] | None,
 ) -> str:
     spec, coval_run = candidate.spec, candidate.coval_run
     bucket = settings.benchmark_artifact_bucket
@@ -602,6 +610,7 @@ async def _apply(
             keep=keep,
             replace={run_id: run for run_id, run in stored.items() if run_id != keep},
             named=named,
+            expected=expected,
         )
         return f"swapped in run {keep}"
     captured = [run.captured_at for run in stored.values() if run.captured_at is not None]
@@ -644,6 +653,7 @@ async def _apply(
                 keep=new_claim.run_id,
                 replace=stored,
                 named=named,
+                expected=expected,
             )
             return f"replaced by run {new_claim.run_id} ({status})"
         except (SwapRefused, psycopg.Error) as exc:
@@ -745,6 +755,7 @@ async def reimport(
                         named=metrics,
                         artifact_client=artifact_client,
                         run_summary=summary,
+                        expected=rows_now,
                     )
                 except (
                     SwapRefused,
