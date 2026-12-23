@@ -34,6 +34,7 @@ from coval_bench.config import get_settings
 from coval_bench.db.conn import lifespan_pool
 from coval_bench.db.s2s_store import Queued, discard, queued, save
 from coval_bench.logging import configure_logging
+from coval_bench.registries.metrics import Metric
 from coval_bench.s2s.coval_runs import coval_client
 from coval_bench.s2s.rows import TEXT_METRICS, VALUE_MAPPERS, InvalidInstructionVerdict
 from coval_bench.s2s.scenario_map import metric_codes, read_scenario_map
@@ -43,6 +44,7 @@ logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
 GIVE_UP_AFTER = timedelta(days=1)
 NO_METRICS = "any metric"
 ALERT_TEXT_LIMIT = 300
+MAY_HAVE_NO_VALUE = frozenset({Metric.REPLIED_AFTER_INTERRUPTION})
 
 
 class Outcome(StrEnum):
@@ -183,7 +185,10 @@ async def fetch_queued(
             if code is None:
                 continue
             ours = True
-            if metric.value is None and metric.status == "SKIPPED":
+            if metric.value is None and (
+                metric.status == "SKIPPED"
+                or (metric.status == "COMPLETED" and code in MAY_HAVE_NO_VALUE)
+            ):
                 continue
             score: float | str | None = None
             if code in TEXT_METRICS:

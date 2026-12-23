@@ -43,7 +43,7 @@ def _config(conn: psycopg.Connection[Any]) -> Config:
 
 
 def test_a_result_holds_a_number_or_a_word(text_value_pg: psycopg.Connection[Any]) -> None:
-    command.upgrade(_config(text_value_pg), "20261216_0083")
+    command.upgrade(_config(text_value_pg), "20261218_0084")
     text_value_pg.execute(
         "INSERT INTO benchmarks_v2.models (modality, provider, model, updated_by_user_id)"
         " VALUES ('S2S', 'openai', 'text-value-test', 'tests')"
@@ -62,7 +62,7 @@ def test_a_result_holds_a_number_or_a_word(text_value_pg: psycopg.Connection[Any
             text_value_pg.execute(_INSERT, ("sim-2", value, text_value))
         text_value_pg.rollback()
 
-    command.downgrade(_config(text_value_pg), "20261216_0083")
+    command.downgrade(_config(text_value_pg), "20261218_0084")
 
     assert text_value_pg.execute(
         "SELECT simulation_id, metric, value FROM benchmarks_v2.s2s_results"

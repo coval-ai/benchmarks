@@ -3,7 +3,7 @@
 """Let an S2S result hold a word in place of a number.
 
 Revision ID: 20261218_0085
-Revises:     20261216_0083
+Revises:     20261218_0084
 Create Date: 2026-12-18
 
 Coval's End Reason metric answers with a word such as ``SCRIPT_DIVERGED``. A row
@@ -15,7 +15,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "20261218_0085"
-down_revision = "20261216_0083"
+down_revision = "20261218_0084"
 branch_labels = None
 depends_on = None
 
