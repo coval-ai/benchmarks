@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import psycopg
@@ -32,6 +34,7 @@ from coval_bench.db.models import (
 from coval_bench.db.writer import RunWriter
 from coval_bench.registries import Metric
 from coval_bench.registries.metrics import MetricValueRole
+from coval_bench.s2s import reimport as reimport_module
 from coval_bench.s2s.conditions import condition_for
 from coval_bench.s2s.coval_runs import CovalRun
 from coval_bench.s2s.reimport import (
@@ -574,3 +577,136 @@ def test_decide_refuses_a_change_outside_the_metrics_allowed_to_change() -> None
     assert decide(stored, _NAMED, _now(_FULL, value=533.3), frozenset({"CallLength"}))[0] == (
         "unchanged"
     )
+
+
+async def _reimport(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    stored: list[dict[int, StoredRun]],
+    apply: bool,
+    may_change: frozenset[str] | None = None,
+) -> tuple[int, AsyncMock, str]:
+    """Run the command over one rescored Coval run against stubs for Coval, storage and the swap."""
+    candidate = _candidate("s2s-id-roulette-quiet-room-v1")
+    metrics = {
+        "lat": {"values": [*_scored("s0", 0.5333, 0.3625), *_scored("s1", 0.9)]},
+        "len": _values("s0", "s1", value=60.0),
+        "cer": _values("s0", "s1", value=0.1),
+    }
+    calls = {"s0": [{"metric_id": "lat", "value": 0.3625}]}
+
+    @asynccontextmanager
+    async def pool(_settings: Any) -> Any:
+        yield object()
+
+    applied = AsyncMock(return_value="replaced by run 2 (succeeded)")
+    writer = MagicMock()
+    writer.preflight_required_capture_schema = AsyncMock()
+    writer.refresh_window_views = AsyncMock(return_value="published")
+    monkeypatch.setattr(
+        reimport_module, "coval_client", lambda _settings: _client(metrics, ["s0", "s1"], calls)
+    )
+    monkeypatch.setattr(reimport_module, "lifespan_pool", pool)
+    monkeypatch.setattr(reimport_module, "fetch_models", AsyncMock(return_value=[]))
+    monkeypatch.setattr(reimport_module, "scenario_agents", lambda *_args: [candidate.spec])
+    monkeypatch.setattr(reimport_module, "find_candidates", AsyncMock(return_value=[candidate]))
+    monkeypatch.setattr(reimport_module, "stored_runs", AsyncMock(side_effect=stored))
+    monkeypatch.setattr(reimport_module, "RunWriter", lambda _pool: writer)
+    monkeypatch.setattr(reimport_module.storage, "Client", MagicMock(return_value=object()))
+    monkeypatch.setattr(reimport_module, "preflight_capture_storage", MagicMock())
+    monkeypatch.setattr(reimport_module, "_apply", applied)
+    problems = await reimport_module.reimport(
+        scenario="id-roulette",
+        since=_NOW,
+        until=None,
+        provider=None,
+        room=None,
+        coval_run_ids=frozenset(),
+        metrics=frozenset({"V2V", "CallLength", "CharacterErrorRate"}),
+        may_change=may_change,
+        apply=apply,
+        settings=Settings.model_construct(benchmark_artifact_bucket="b"),
+    )
+    return problems, applied, capsys.readouterr().out
+
+
+def _stored_latency(run_id: int, first_call_ms: float, call_length: float = 60.0) -> StoredRun:
+    names = ("V2V", "CallLength", "CharacterErrorRate")
+    return StoredRun(
+        run_id=run_id,
+        calls=2,
+        counts={(metric, "succeeded"): 2 for metric in names},
+        values={
+            "V2V": {"R1/s0": first_call_ms, "R1/s1": 900.0},
+            "CallLength": {"R1/s0": call_length, "R1/s1": call_length},
+            "CharacterErrorRate": {"R1/s0": 10.0, "R1/s1": 10.0},
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_dry_run_reports_the_rescored_run_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    problems, applied, out = await _reimport(
+        monkeypatch, capsys, stored=[{1: _stored_latency(1, 533.3)}], apply=False
+    )
+
+    assert problems == 0
+    applied.assert_not_awaited()
+    assert "replace (values differ from Coval on V2V (1 calls))" in out
+    assert "1 rescored calls read one by one" in out
+
+
+@pytest.mark.asyncio
+async def test_apply_imports_the_summary_the_verdict_was_made_on(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    problems, applied, _ = await _reimport(
+        monkeypatch,
+        capsys,
+        stored=[{1: _stored_latency(1, 533.3)}, {2: _stored_latency(2, 362.5)}],
+        apply=True,
+        may_change=frozenset({"V2V"}),
+    )
+
+    assert problems == 0
+    assert applied.await_args is not None
+    summary = applied.await_args.kwargs["run_summary"]
+    assert summary["results"]["metrics"]["lat"]["values"] == [
+        *_scored("s0", 0.3625),
+        *_scored("s1", 0.9),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_apply_fails_when_the_stored_rows_still_differ_after_the_swap(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    problems, _, out = await _reimport(
+        monkeypatch,
+        capsys,
+        stored=[{1: _stored_latency(1, 533.3)}, {2: _stored_latency(2, 533.3)}],
+        apply=True,
+    )
+
+    assert problems == 1
+    assert "the stored rows still differ from Coval" in out
+
+
+@pytest.mark.asyncio
+async def test_apply_leaves_a_run_alone_when_another_metric_would_change(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    problems, applied, out = await _reimport(
+        monkeypatch,
+        capsys,
+        stored=[{1: _stored_latency(1, 533.3, call_length=55.0)}],
+        apply=True,
+        may_change=frozenset({"V2V"}),
+    )
+
+    assert problems == 1
+    applied.assert_not_awaited()
+    assert "refuse (['CallLength'] differ from Coval too, beyond ['V2V'])" in out
