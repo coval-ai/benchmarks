@@ -6,8 +6,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -27,6 +27,7 @@ from coval_bench.db.registry_store import fetch_models
 from coval_bench.db.writer import RunWriter
 from coval_bench.logging import configure_logging
 from coval_bench.registries import Metric
+from coval_bench.registries.models import RegisteredModel
 from coval_bench.runner.capture import (
     preflight_capture_storage,
     read_import_run_claim,
@@ -35,6 +36,7 @@ from coval_bench.runner.capture import (
 from coval_bench.s2s.conditions import (
     PLATFORM_SLUGS,
     ROOMS,
+    SCENARIO_SLUGS,
     Condition,
     DatasetMetrics,
     condition_for,
@@ -57,7 +59,7 @@ from coval_bench.s2s.ingest import (
 )
 from coval_bench.s2s.rows import ingestable_metrics, metric_values
 from coval_bench.s2s.scenario_map import with_scenario_map
-from coval_bench.s2s.specs import AgentSpec, platform_specs
+from coval_bench.s2s.specs import AgentSpec, platform_specs, scenario_specs
 
 Counts = dict[tuple[str, str], int]
 
@@ -239,6 +241,39 @@ async def discard_run(
         await cur.execute(
             "DELETE FROM benchmarks_v2.runs WHERE id = %(run_id)s", {"run_id": run_id}
         )
+
+
+def scenario_agents(
+    settings: Settings, models: Iterable[RegisteredModel], scenario: str
+) -> list[AgentSpec]:
+    """The agents the fetch reads for *scenario*, each with the Coval metric ids it reads."""
+    family = scenario_family(scenario)
+    if scenario in PLATFORM_SLUGS:
+        return [spec for spec in platform_specs(settings, models) if spec.family == family]
+    shared = {
+        metric: ident
+        for metric, ident in (
+            (Metric.V2V, settings.coval_s2s_latency_metric_id),
+            (Metric.INSTRUCTION_FOLLOWING, settings.coval_s2s_instruction_metric_id),
+            (Metric.INTERRUPTION_RATE, settings.coval_s2s_interruption_metric_id),
+            (Metric.CALL_LENGTH, settings.coval_s2s_call_length_metric_id),
+        )
+        if ident
+    }
+    agents: list[AgentSpec] = []
+    for spec in scenario_specs(settings):
+        if spec.family != family:
+            continue
+        metric_ids = dict(shared)
+        if spec.instruction_metric_id_attr:
+            judge = (getattr(settings, spec.instruction_metric_id_attr) or "").strip()
+            if not judge:
+                continue
+            metric_ids[Metric.INSTRUCTION_FOLLOWING] = judge
+        agents.append(
+            replace(spec, metric_ids={**metric_ids, **spec.metric_ids}, uses_shared_metrics=False)
+        )
+    return agents
 
 
 def _days(since: datetime, until: datetime | None) -> tuple[datetime, datetime]:
@@ -509,11 +544,10 @@ async def reimport(
     problems = 0
     async with coval_client(settings) as client, lifespan_pool(settings) as pool:
         models = await fetch_models(pool)
-        family = scenario_family(scenario)
         specs = [
             spec
-            for spec in platform_specs(settings, models)
-            if spec.family == family and (provider is None or spec.provider == provider)
+            for spec in scenario_agents(settings, models, scenario)
+            if provider is None or spec.provider == provider
         ]
         writer = RunWriter(pool)
         artifact_client = storage.Client() if apply else None
@@ -592,7 +626,7 @@ async def reimport(
 
 
 @click.command(name="reimport-s2s")
-@click.option("--scenario", required=True, type=click.Choice(PLATFORM_SLUGS))
+@click.option("--scenario", required=True, type=click.Choice((*SCENARIO_SLUGS, *PLATFORM_SLUGS)))
 @click.option("--since", required=True, type=click.DateTime(["%Y-%m-%d"]), help="First day (UTC).")
 @click.option("--until", type=click.DateTime(["%Y-%m-%d"]), help="Last day (UTC), inclusive.")
 @click.option("--provider")

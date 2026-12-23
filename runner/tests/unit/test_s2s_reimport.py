@@ -17,6 +17,7 @@ from alembic.config import Config as AlembicConfig
 from psycopg_pool import AsyncConnectionPool
 from pytest_postgresql.factories import postgresql
 
+from coval_bench.config import ScenarioCovalIds, Settings
 from coval_bench.db.models import (
     Benchmark,
     MetricEvaluation,
@@ -38,6 +39,7 @@ from coval_bench.s2s.reimport import (
     coval_rows,
     decide,
     discard_run,
+    scenario_agents,
     stored_runs,
     swap_runs,
 )
@@ -359,3 +361,31 @@ async def test_swap_refuses_an_old_run_holding_another_coval_run(
         assert set(await stored_runs(pool, "vapi", "R2")) == {old}
     finally:
         await pool.close()
+
+
+def _scenario_settings() -> Settings:
+    return Settings.model_construct(
+        coval_s2s_latency_metric_id="LAT",
+        coval_s2s_instruction_metric_id=None,
+        coval_s2s_interruption_metric_id="INT",
+        coval_s2s_call_length_metric_id="LEN",
+        coval_s2s_scenarios={
+            "workflow-bank": ScenarioCovalIds(
+                test_set_id="TSW", agents={"prism": "W1"}, workflow_metric_id="WF"
+            ),
+        },
+    )
+
+
+def test_scenario_agents_carry_the_metric_ids_the_fetch_reads() -> None:
+    agents = scenario_agents(_scenario_settings(), [], "workflow-bank")
+
+    assert {agent.family for agent in agents} == {"s2s-workflow-bank"}
+    rime = next(agent for agent in agents if agent.model == "prism")
+    assert (rime.agent_id, rime.test_set_id) == ("W1", "TSW")
+    assert rime.metric_ids == {
+        Metric.V2V: "LAT",
+        Metric.INTERRUPTION_RATE: "INT",
+        Metric.CALL_LENGTH: "LEN",
+        Metric.WORKFLOW_ADHERENCE: "WF",
+    }
