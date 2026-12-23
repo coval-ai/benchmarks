@@ -10,7 +10,11 @@ from pathlib import Path
 
 def test_every_image_installs_with_the_same_uv_version() -> None:
     """Every image installs from the same uv.lock, so they share one uv."""
-    dockerfiles = sorted(Path(__file__).parents[2].glob("Dockerfile*"))
+    dockerfiles = sorted(
+        path
+        for path in Path(__file__).parents[2].glob("Dockerfile*")
+        if path.suffix != ".dockerignore"
+    )
     versions = {
         dockerfile.name: re.findall(
             r"^FROM ghcr\.io/astral-sh/uv:(\S+)", dockerfile.read_text(), re.MULTILINE
