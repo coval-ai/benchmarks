@@ -490,8 +490,11 @@ def decide(
     stored: Mapping[int, StoredRun],
     named: frozenset[str],
     rows_now: Mapping[str, Mapping[str, float | None]] | None,
+    may_change: frozenset[str] | None = None,
 ) -> tuple[str, str]:
     """(action, reason): replace, finish (swap only), unchanged, or refuse.
+
+    With ``may_change``, a run that differs from Coval on any other metric is refused.
 
     A run is unchanged only when every named metric already holds the rows and the
     values a fresh import would write; matching call counts alone miss a metric cut
@@ -508,9 +511,11 @@ def decide(
         return "refuse", f"stored metrics {sorted(held)} differ from --metric {sorted(named)}"
     newest = stored[max(stored)]
     short = sorted(m for m in named if newest.rows.get(m) != len(rows_now[m]))
+    moved = {m: n for m in sorted(named) if (n := _moved(newest.values.get(m, {}), rows_now[m]))}
+    if may_change is not None and (others := sorted({*short, *moved} - may_change)):
+        return "refuse", f"{others} differ from Coval too, beyond {sorted(may_change)}"
     if short:
         return "replace", f"rows differ from Coval on {short}"
-    moved = {m: n for m in sorted(named) if (n := _moved(newest.values.get(m, {}), rows_now[m]))}
     if moved:
         calls = ", ".join(f"{m} ({n} calls)" for m, n in moved.items())
         return "replace", f"values differ from Coval on {calls}"
@@ -652,6 +657,7 @@ async def reimport(
     room: Condition | None,
     coval_run_ids: frozenset[str],
     metrics: frozenset[str],
+    may_change: frozenset[str] | None = None,
     apply: bool,
     settings: Settings,
 ) -> int:
@@ -702,7 +708,7 @@ async def reimport(
                     stored = await stored_runs(pool, candidate.spec.provider, run.run_id)
                     summary, rescored = await coval_run_summary(client, candidate)
                     rows_now = coval_rows(candidate, summary, metrics)
-                    action, reason = decide(stored, metrics, rows_now)
+                    action, reason = decide(stored, metrics, rows_now, may_change)
                     note = f" | {rescored} rescored calls read one by one" if rescored else ""
                     click.echo(f"{label}: {action} ({reason}) | {_describe(stored)}{note}")
                     if action == "refuse":
@@ -765,6 +771,13 @@ async def reimport(
     type=click.Choice([metric.value for metric in Metric]),
     help="Every metric the runs store; a run storing any other set is refused. Repeatable.",
 )
+@click.option(
+    "--only-changed",
+    "only_changed",
+    multiple=True,
+    type=click.Choice([metric.value for metric in Metric]),
+    help="Refuse a run that differs from Coval on any metric but these. Repeatable.",
+)
 @click.option("--apply", is_flag=True, default=False, help="Write; without it this is a dry run.")
 def reimport_s2s(
     scenario: str,
@@ -774,6 +787,7 @@ def reimport_s2s(
     room: str | None,
     coval_run_ids: tuple[str, ...],
     metrics: tuple[str, ...],
+    only_changed: tuple[str, ...],
     apply: bool,
 ) -> None:
     """Replace stored S2S runs with a fresh read of the same Coval runs."""
@@ -790,6 +804,7 @@ def reimport_s2s(
             room=Condition(room) if room else None,
             coval_run_ids=frozenset(coval_run_ids),
             metrics=frozenset(metrics),
+            may_change=frozenset(only_changed) if only_changed else None,
             apply=apply,
             settings=settings,
         )

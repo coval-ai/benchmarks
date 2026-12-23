@@ -559,3 +559,18 @@ def test_scenario_agents_carry_the_metric_ids_the_fetch_reads() -> None:
         Metric.CALL_LENGTH: "LEN",
         Metric.WORKFLOW_ADHERENCE: "WF",
     }
+
+
+def test_decide_refuses_a_change_outside_the_metrics_allowed_to_change() -> None:
+    stored = {1: _run(1, _FULL, value=533.3)}
+    fresh = {**_now(_FULL, value=533.3), "CallLength": _now(_FULL, value=362.5)["CallLength"]}
+
+    assert decide(stored, _NAMED, fresh, frozenset({"CallLength"}))[0] == "replace"
+    assert decide(stored, _NAMED, fresh, frozenset({"CharacterErrorRate"})) == (
+        "refuse",
+        "['CallLength'] differ from Coval too, beyond ['CharacterErrorRate']",
+    )
+    assert decide({1: _run(1, _CUT)}, _NAMED, _now(_FULL), frozenset({"CallLength"}))[0] == "refuse"
+    assert decide(stored, _NAMED, _now(_FULL, value=533.3), frozenset({"CallLength"}))[0] == (
+        "unchanged"
+    )
