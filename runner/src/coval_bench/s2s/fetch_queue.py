@@ -4,7 +4,8 @@
 """Move scores for queued simulations from Coval into ``s2s_results`` (hourly Cloud Run job).
 
 A score is stored under our metric's code and on our scale, using the same names and
-conversions as the run fetch; a metric we have no code for is left out. A simulation
+conversions as the run fetch; a metric we have no code for is left out. A metric that
+answers with a word, such as End Reason, is stored as that word. A simulation
 leaves the queue once each metric we store has a score, was skipped by Coval or got an
 UNKNOWN verdict, or a day after it started. One whose call Corral says failed leaves
 without scores, losing any it already had. One whose test set isn't in the scenario map
@@ -35,7 +36,7 @@ from coval_bench.db.s2s_store import Queued, discard, queued, save
 from coval_bench.logging import configure_logging
 from coval_bench.registries.metrics import Metric
 from coval_bench.s2s.coval_runs import coval_client
-from coval_bench.s2s.rows import VALUE_MAPPERS, InvalidInstructionVerdict
+from coval_bench.s2s.rows import TEXT_METRICS, VALUE_MAPPERS, InvalidInstructionVerdict
 from coval_bench.s2s.scenario_map import metric_codes, read_scenario_map
 
 logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
@@ -175,7 +176,7 @@ async def fetch_queued(
             unreachable = True
         ids = names.get(simulation.test_set, {})
         codes = metric_codes(simulation.test_set)
-        values: dict[str, float] = {}
+        values: dict[str, float | str] = {}
         unsettled = not metrics
         ours = unreadable = False
         unscored: list[str] = []
@@ -189,15 +190,19 @@ async def fetch_queued(
                 or (metric.status == "COMPLETED" and code in MAY_HAVE_NO_VALUE)
             ):
                 continue
-            score: float | None = None
-            try:
-                converted = VALUE_MAPPERS[code](metric.value)
-            except InvalidInstructionVerdict:
-                pass
+            score: float | str | None = None
+            if code in TEXT_METRICS:
+                if isinstance(metric.value, str):
+                    score = metric.value.strip() or None
             else:
-                if converted is None:
-                    continue
-                score = converted[0]
+                try:
+                    converted = VALUE_MAPPERS[code](metric.value)
+                except InvalidInstructionVerdict:
+                    pass
+                else:
+                    if converted is None:
+                        continue
+                    score = converted[0]
             if score is None:
                 unsettled = True
                 unscored.append(code.value)

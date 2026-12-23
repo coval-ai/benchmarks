@@ -41,6 +41,7 @@ class Metric(StrEnum):
     CHARACTER_ERROR_RATE = "CharacterErrorRate"
     STT_TTS_CER = "STT_TTS_CER"
     TOOL_CALL_COUNT = "ToolCallCount"
+    END_REASON = "EndReason"
     INTERRUPTION_CUE_LANDED = "InterruptionCueLanded"
     INTERRUPTION_YIELDED = "InterruptionYielded"
     BACKCHANNEL_CONTINUED = "BackchannelContinued"
@@ -253,6 +254,14 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         decimals=0,
         benchmarks=frozenset({Benchmark.S2S}),
     ),
+    Metric.END_REASON: MetricSpec(
+        display_name="End Reason",
+        # A word such as SCRIPT_DIVERGED, stored as text and left out of score statistics.
+        units="category",
+        direction=None,
+        decimals=0,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
     Metric.INTERRUPTION_CUE_LANDED: MetricSpec(
         display_name="Interruption Cue Landed",
         units="count",
@@ -404,6 +413,7 @@ METRIC_VALUE_CONTRACTS: dict[tuple[Metric, str], MetricValueContract] = {
         Metric.EXPECTED_BEHAVIOR_ADHERENCE,
         Metric.WORKFLOW_ADHERENCE,
         Metric.TOOL_CALL_COUNT,
+        Metric.END_REASON,
         Metric.INTERRUPTION_CUE_LANDED,
         Metric.INTERRUPTION_YIELDED,
         Metric.BACKCHANNEL_CONTINUED,
