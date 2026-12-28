@@ -7,8 +7,11 @@ A score is stored under our metric's code and on our scale, using the same names
 conversions as the run fetch; a metric we have no code for is left out. A simulation
 leaves the queue once each metric we store has a score, was skipped by Coval or got an
 UNKNOWN verdict, or a day after it started. One whose call Corral says failed leaves
-without scores, losing any it already had. One whose test set isn't in the scenario map
-waits out the day. Each one leaving is logged and counted with how it ended (``Outcome``).
+without scores, losing any it already had. A call Corral hung up for going silent is
+sorted by Coval's transcript first: it is scored like any other when the agent stopped
+talking, and leaves without scores when the caller did. One whose test set isn't in the
+scenario map waits out the day. Each one leaving is logged and counted with how it ended
+(``Outcome``).
 """
 
 from __future__ import annotations
@@ -37,6 +40,7 @@ from coval_bench.registries.metrics import Metric
 from coval_bench.s2s.coval_runs import coval_client
 from coval_bench.s2s.rows import VALUE_MAPPERS, InvalidInstructionVerdict
 from coval_bench.s2s.scenario_map import metric_codes, read_scenario_map
+from coval_bench.s2s.transcript import SilentSide, who_went_silent
 
 logger = structlog.get_logger("coval_bench.s2s.fetch_queue")
 
@@ -44,6 +48,7 @@ GIVE_UP_AFTER = timedelta(days=1)
 NO_METRICS = "any metric"
 ALERT_TEXT_LIMIT = 300
 MAY_HAVE_NO_VALUE = frozenset({Metric.REPLIED_AFTER_INTERRUPTION})
+WENT_SILENT = frozenset({"went_silent", "agent_went_silent", "caller_went_silent"})
 
 
 class Outcome(StrEnum):
@@ -51,6 +56,7 @@ class Outcome(StrEnum):
 
     SCORES_STORED = "scores_stored"
     CALL_FAILED_IN_CORRAL = "call_failed_in_corral"
+    CALLER_WENT_SILENT = "caller_went_silent"
     SCORES_NEVER_ARRIVED = "scores_never_arrived"
     TEST_SET_NOT_IN_SCENARIO_MAP = "test_set_not_in_scenario_map"
     TEST_SET_STORES_NO_METRICS = "test_set_stores_no_metrics"
@@ -117,6 +123,20 @@ def _left(simulation: Queued, outcome: Outcome, unscored: Sequence[str] = ()) ->
     )
 
 
+async def _silent_side(client: httpx.AsyncClient, simulation: Queued) -> SilentSide | None:
+    """Who went silent in a call Corral hung up, by Coval's transcript.
+
+    ``None`` when the call failed another way or the transcript can't say.
+    """
+    if simulation.last_error not in WENT_SILENT:
+        return None
+    resp = await client.get(f"/simulations/{simulation.simulation_id}")
+    resp.raise_for_status()
+    detail = resp.json()
+    sim = detail.get("simulation") if isinstance(detail, dict) else None
+    return who_went_silent(sim) if isinstance(sim, dict) else None
+
+
 def _alert_text(metric: str, calls: Sequence[Queued]) -> str:
     """What Coval never scored, on how many calls, for which personas and models.
 
@@ -153,12 +173,27 @@ async def fetch_queued(
     outcomes: Counter[Outcome] = Counter()
     never_scored: defaultdict[tuple[str, str], list[Queued]] = defaultdict(list)
     for simulation in simulations:
-        if simulation.last_error:
-            await discard(pool, simulation.simulation_id)
-            outcomes[Outcome.CALL_FAILED_IN_CORRAL] += 1
-            _left(simulation, Outcome.CALL_FAILED_IN_CORRAL)
-            continue
         expired = now - simulation.started_at > GIVE_UP_AFTER
+        if simulation.last_error:
+            try:
+                silent = await _silent_side(client, simulation)
+            except (httpx.HTTPError, ValueError) as exc:
+                logger.warning(
+                    "s2s_fetch_failed", simulation_id=simulation.simulation_id, error=str(exc)
+                )
+                if not expired:
+                    continue
+                silent = None
+            if silent is not SilentSide.AGENT:
+                failed = (
+                    Outcome.CALLER_WENT_SILENT
+                    if silent is SilentSide.CALLER
+                    else Outcome.CALL_FAILED_IN_CORRAL
+                )
+                await discard(pool, simulation.simulation_id)
+                outcomes[failed] += 1
+                _left(simulation, failed)
+                continue
         unreachable = False
         try:
             resp = await client.get(

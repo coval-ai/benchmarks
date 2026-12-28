@@ -547,7 +547,7 @@ def test_conversation_turns_coerces_offsets() -> None:
             {"role": "user", "content": "c"},
         ]
     }
-    turns = samples._conversation_turns(sim)
+    turns = samples.conversation_turns(sim)
     assert [(t["start_offset"], t["end_offset"]) for t in turns] == [
         (1.0, 2.5),
         (None, None),
