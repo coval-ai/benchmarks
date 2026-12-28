@@ -40,6 +40,30 @@ def test_a_short_word_over_the_agent_still_makes_the_caller_the_last_speaker() -
     assert who_went_silent(sim) is SilentSide.AGENT
 
 
+def test_a_line_with_no_words_does_not_count_as_speaking() -> None:
+    noise = {"role": "assistant", "content": " ", "start_offset": 40, "end_offset": 41}
+    sim = {"transcript": [_line("assistant", 1, 5), _line("user", 6, 9), noise, _hang_up(130)]}
+    assert who_went_silent(sim) is SilentSide.AGENT
+
+
+def test_a_line_with_no_end_counts_from_its_start() -> None:
+    sim = {"transcript": [_line("user", 1, 6), _line("assistant", 7, None), _hang_up(130)]}
+    assert who_went_silent(sim) is SilentSide.CALLER
+
+
+def test_the_hang_up_request_is_found_by_the_tool_named_in_its_content() -> None:
+    asked = {"role": "tool", "content": '{"function": "end_conversation"}', "start_offset": 130}
+    other = {"role": "tool", "content": '{"function": "silence_tool"}', "start_offset": 20}
+    lines = [_line("assistant", 1, 5), _line("user", 6, 9)]
+    assert who_went_silent({"transcript": [*lines, other, asked]}) is SilentSide.AGENT
+    assert who_went_silent({"transcript": [*lines, other]}) is None
+
+
+def test_a_malformed_transcript_gives_no_side() -> None:
+    assert who_went_silent({"transcript": "words"}) is None
+    assert who_went_silent({"transcript": [None, "words", _hang_up(130)]}) is None
+
+
 def test_a_transcript_that_cannot_say_gives_no_side() -> None:
     lines = [_line("assistant", 1, 5), _line("user", 6, 9)]
     assert who_went_silent({}) is None

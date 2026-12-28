@@ -520,6 +520,28 @@ async def test_a_silent_call_waits_while_coval_cannot_give_its_transcript(
     assert left["outcome"] == "call_failed_in_corral"
 
 
+async def test_a_silent_call_waits_while_its_transcript_cannot_say_who_went_silent(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-silent", NOW - timedelta(hours=2)))
+    await mark_failed(pool, "sim-silent", "went_silent")
+    coval = _coval(
+        {"sim-silent": [{"metric_id": "m-judge", "value": 0.75}]},
+        {"sim-silent": CALLER_SPOKE_LAST[:2]},
+    )
+
+    async with coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+        waiting = _state(fetch_pg)
+        await fetch_queued(pool, coval, NOW + timedelta(days=1), NAMES)
+    await pool.close()
+
+    assert waiting == ([], [("sim-silent",)])
+    assert _state(fetch_pg) == ([], [])
+
+
 async def test_a_call_that_failed_another_way_leaves_without_asking_for_its_transcript(
     fetch_pg: psycopg.Connection[Any],
 ) -> None:

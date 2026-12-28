@@ -9,7 +9,8 @@ leaves the queue once each metric we store has a score, was skipped by Coval or 
 UNKNOWN verdict, or a day after it started. One whose call Corral says failed leaves
 without scores, losing any it already had. A call Corral hung up for going silent is
 sorted by Coval's transcript first: it is scored like any other when the agent stopped
-talking, and leaves without scores when the caller did. One whose test set isn't in the
+talking, leaves without scores when the caller did, and waits while the transcript can't
+say. One whose test set isn't in the
 scenario map waits out the day. Each one leaving is logged and counted with how it ended
 (``Outcome``).
 """
@@ -181,9 +182,9 @@ async def fetch_queued(
                 logger.warning(
                     "s2s_fetch_failed", simulation_id=simulation.simulation_id, error=str(exc)
                 )
-                if not expired:
-                    continue
                 silent = None
+            if silent is None and simulation.last_error in WENT_SILENT and not expired:
+                continue
             if silent is not SilentSide.AGENT:
                 failed = (
                     Outcome.CALLER_WENT_SILENT

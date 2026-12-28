@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from enum import StrEnum
 from typing import Any, cast
 
@@ -20,7 +21,24 @@ class SilentSide(StrEnum):
 
 
 def _messages(sim: dict[str, Any]) -> list[dict[str, Any]]:
-    return cast("list[dict[str, Any]]", sim.get("transcript") or [])
+    transcript = sim.get("transcript")
+    if not isinstance(transcript, list):
+        return []
+    return [message for message in cast("list[object]", transcript) if isinstance(message, dict)]
+
+
+def _asks_to_hang_up(message: dict[str, Any]) -> bool:
+    """Whether a transcript record is the request for the caller to hang up. Coval names
+    the tool on the record or inside its JSON content."""
+    if message.get("role") != "tool":
+        return False
+    if message.get("name") == _HANG_UP_REQUEST:
+        return True
+    try:
+        content = json.loads(message.get("content") or "")
+    except (TypeError, ValueError):
+        return False
+    return isinstance(content, dict) and content.get("function") == _HANG_UP_REQUEST
 
 
 def _offset_seconds(value: object) -> float | None:
@@ -65,20 +83,24 @@ def who_went_silent(sim: dict[str, Any]) -> SilentSide | None:
     the transcript can't say.
 
     It is the side that didn't finish the last line before the caller was asked to hang
-    up. A line the caller says once asked doesn't count.
+    up. A line the caller says once asked doesn't count, and neither does one with no
+    words. A line Coval gives no end for counts from its start.
     """
     asked_at = [
         offset
         for message in _messages(sim)
-        if message.get("role") == "tool" and message.get("name") == _HANG_UP_REQUEST
+        if _asks_to_hang_up(message)
         if (offset := _offset_seconds(message.get("start_offset"))) is not None
     ]
     if not asked_at:
         return None
     finished = [
-        (turn["end_offset"], turn["role"])
+        (at, turn["role"])
         for turn in conversation_turns(sim)
-        if turn["end_offset"] is not None and turn["end_offset"] <= min(asked_at)
+        if turn["content"].strip()
+        if (at := turn["start_offset"] if turn["end_offset"] is None else turn["end_offset"])
+        is not None
+        and at <= min(asked_at)
     ]
     if not finished:
         return None
