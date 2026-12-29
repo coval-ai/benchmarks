@@ -115,6 +115,8 @@ VALUE_MAPPERS: dict[Metric, ValueMapper] = {
     Metric.REPLIED_AFTER_INTERRUPTION: instruction_value,
     Metric.STAYED_IN_ROLE: instruction_value,
     Metric.USED_CORRECTED_NUMBER: instruction_value,
+    Metric.TASK_COMPLETED: instruction_value,
+    Metric.TASK_SPOKEN_BEHAVIOR: instruction_value,
 }
 
 

@@ -44,6 +44,8 @@ def test_metric_values_match_stored_strings() -> None:
         "RepliedAfterInterruption",
         "StayedInRole",
         "UsedCorrectedNumber",
+        "TaskCompleted",
+        "TaskSpokenBehavior",
         "STT_TTS_CER",
         "JudgeJev",
     }
@@ -76,6 +78,8 @@ def test_units_match_stored_strings() -> None:
         Metric.REPLIED_AFTER_INTERRUPTION: "percent",
         Metric.STAYED_IN_ROLE: "percent",
         Metric.USED_CORRECTED_NUMBER: "percent",
+        Metric.TASK_COMPLETED: "percent",
+        Metric.TASK_SPOKEN_BEHAVIOR: "percent",
         Metric.STT_TTS_CER: "percent",
     }
     assert {m: spec.units for m, spec in METRIC_SPECS.items()} == expected
@@ -103,6 +107,8 @@ def test_benchmark_coverage() -> None:
         Metric.REPLIED_AFTER_INTERRUPTION,
         Metric.STAYED_IN_ROLE,
         Metric.USED_CORRECTED_NUMBER,
+        Metric.TASK_COMPLETED,
+        Metric.TASK_SPOKEN_BEHAVIOR,
     ):
         assert METRIC_SPECS[metric].benchmarks == {Benchmark.S2S}
 
@@ -123,6 +129,8 @@ def test_metric_directions() -> None:
         Metric.REPLIED_AFTER_INTERRUPTION,
         Metric.STAYED_IN_ROLE,
         Metric.USED_CORRECTED_NUMBER,
+        Metric.TASK_COMPLETED,
+        Metric.TASK_SPOKEN_BEHAVIOR,
     }
     assert all(
         METRIC_SPECS[m].direction is MetricDirection.HIGHER_IS_BETTER for m in higher_is_better
@@ -143,6 +151,8 @@ def test_adherence_rates_are_capped_at_100_percent() -> None:
         Metric.REPLIED_AFTER_INTERRUPTION,
         Metric.STAYED_IN_ROLE,
         Metric.USED_CORRECTED_NUMBER,
+        Metric.TASK_COMPLETED,
+        Metric.TASK_SPOKEN_BEHAVIOR,
     ):
         (primary,) = METRIC_VALUE_CONTRACTS[(metric, "v1")].values
         assert (primary.minimum, primary.maximum) == (0.0, 100.0)
