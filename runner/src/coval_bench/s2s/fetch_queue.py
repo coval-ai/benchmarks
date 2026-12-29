@@ -174,7 +174,7 @@ async def fetch_queued(
             metrics = []
             unreachable = True
         ids = names.get(simulation.test_set, {})
-        codes = metric_codes(simulation.test_set)
+        codes = metric_codes(simulation.test_set, ids.values())
         values: dict[str, float] = {}
         unsettled = not metrics
         ours = unreadable = False

@@ -67,7 +67,7 @@ def _corral_model(plan: RunPlan, provider: str, model: str) -> tuple[str, str | 
 
 def _switched_off(plan: RunPlan, collected: Collection[str]) -> list[str]:
     """The metrics ``plan`` lists that are off; one we don't store has no switch."""
-    codes = metric_codes(plan.test_set)
+    codes = metric_codes(plan.test_set, plan.metrics)
     on = active_metrics(collected)
     off = [name for name in plan.metrics if name in codes and codes[name].value not in on]
     stored = CONDITIONS.get(

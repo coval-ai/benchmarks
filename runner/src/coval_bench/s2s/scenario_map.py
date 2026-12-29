@@ -9,6 +9,7 @@ re-plan of the prod job that used to copy these ids into its environment.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Annotated, Any
 
 import structlog
@@ -50,7 +51,9 @@ _HARNESS_METRICS = {
 _CORRAL_METRICS = {
     "corral_turn_latency": Metric.CORRAL_TURN_LATENCY,
     "answered_again": Metric.REPLIED_AFTER_INTERRUPTION,
+    "task_passed": Metric.TASK_COMPLETED,
 }
+_TASK_RESULT = "task_passed"
 _CORRAL_JUDGES = {
     "stays-in-role": Metric.STAYED_IN_ROLE,
     "corrected-number": Metric.USED_CORRECTED_NUMBER,
@@ -275,10 +278,16 @@ def daily_metrics(scenario: _ScenarioVersion) -> dict[str, tuple[Metric, str]]:
     }
 
 
-def metric_codes(test_set: str) -> dict[str, Metric]:
-    """Our metric for each name ``test_set`` (``name.version``) can list, where we store one."""
+def metric_codes(test_set: str, listed: Collection[str] = ()) -> dict[str, Metric]:
+    """Our metric for each name ``test_set`` (``name.version``) can list, where we store one.
+
+    ``listed`` is the names the scenario map gives the test set. One that lists a task's
+    result is a task, whatever it is called, and its judge is stored as the task's.
+    """
     name = test_set.rpartition(".")[0]
     judge = ADHERENCE_SLUGS.get(name) or _CORRAL_JUDGES.get(name)
+    if judge is None and _TASK_RESULT in listed:
+        judge = Metric.TASK_SPOKEN_BEHAVIOR
     return {
         **_PLATFORM_METRICS,
         **_HARNESS_METRICS,

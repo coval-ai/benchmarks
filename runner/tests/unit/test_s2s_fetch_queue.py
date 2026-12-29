@@ -47,6 +47,7 @@ NAMES = metric_names(
         "cut-off": {"v1": {"metric_ids": {"answered_again": "m-answered"}}},
         "stays-in-role": {"v1": {"metric_ids": {"judge": "m-spoken"}}},
         "corrected-number": {"v1": {"metric_ids": {"judge": "m-spoken"}}},
+        "any-task": {"v1": {"metric_ids": {"task_passed": "m-passed", "judge": "m-spoken"}}},
     }
 )
 
@@ -310,6 +311,28 @@ async def test_a_judged_challenge_stores_its_own_score(
     )
 
     assert state == ([("sim-1", metric, 0.0, "gpt-realtime-2")], [])
+
+
+async def test_a_task_stores_its_result_and_its_judge_whatever_it_is_called(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    state = await _fetch_one(
+        fetch_pg,
+        "any-task.v1",
+        NOW - timedelta(hours=2),
+        [
+            {"metric_id": "m-passed", "value": 1, "status": "COMPLETED"},
+            {"metric_id": "m-spoken", "value": 0, "status": "COMPLETED"},
+        ],
+    )
+
+    assert state == (
+        [
+            ("sim-1", "TaskCompleted", 100.0, "gpt-realtime-2"),
+            ("sim-1", "TaskSpokenBehavior", 0.0, "gpt-realtime-2"),
+        ],
+        [],
+    )
 
 
 async def test_a_call_waits_for_corral_latency_coval_lists_without_a_score(

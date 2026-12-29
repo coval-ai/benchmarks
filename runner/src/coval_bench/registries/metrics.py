@@ -47,6 +47,8 @@ class Metric(StrEnum):
     REPLIED_AFTER_INTERRUPTION = "RepliedAfterInterruption"
     STAYED_IN_ROLE = "StayedInRole"
     USED_CORRECTED_NUMBER = "UsedCorrectedNumber"
+    TASK_COMPLETED = "TaskCompleted"
+    TASK_SPOKEN_BEHAVIOR = "TaskSpokenBehavior"
     JUDGE_JEV = "JudgeJev"
 
 
@@ -297,6 +299,20 @@ METRIC_SPECS: dict[Metric, MetricSpec] = {
         decimals=1,
         benchmarks=frozenset({Benchmark.S2S}),
     ),
+    Metric.TASK_COMPLETED: MetricSpec(
+        display_name="Task Completed",
+        units="percent",
+        direction=MetricDirection.HIGHER_IS_BETTER,
+        decimals=1,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
+    Metric.TASK_SPOKEN_BEHAVIOR: MetricSpec(
+        display_name="Task Spoken Behavior",
+        units="percent",
+        direction=MetricDirection.HIGHER_IS_BETTER,
+        decimals=1,
+        benchmarks=frozenset({Benchmark.S2S}),
+    ),
     Metric.JUDGE_JEV: MetricSpec(
         display_name="JudgeJev",
         units="percent",
@@ -352,6 +368,8 @@ _BOUNDED_RATES = frozenset(
         Metric.REPLIED_AFTER_INTERRUPTION,
         Metric.STAYED_IN_ROLE,
         Metric.USED_CORRECTED_NUMBER,
+        Metric.TASK_COMPLETED,
+        Metric.TASK_SPOKEN_BEHAVIOR,
     }
 )
 
@@ -410,6 +428,8 @@ METRIC_VALUE_CONTRACTS: dict[tuple[Metric, str], MetricValueContract] = {
         Metric.REPLIED_AFTER_INTERRUPTION,
         Metric.STAYED_IN_ROLE,
         Metric.USED_CORRECTED_NUMBER,
+        Metric.TASK_COMPLETED,
+        Metric.TASK_SPOKEN_BEHAVIOR,
         Metric.STT_TTS_CER,
     )
 }
