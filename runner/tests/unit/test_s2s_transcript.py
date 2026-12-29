@@ -62,6 +62,14 @@ def test_the_hang_up_request_is_found_by_the_tool_named_in_its_content() -> None
 def test_a_malformed_transcript_gives_no_side() -> None:
     assert who_went_silent({"transcript": "words"}) is None
     assert who_went_silent({"transcript": [None, "words", _hang_up(130)]}) is None
+    odd_role = {"role": [], "content": "words", "start_offset": 1, "end_offset": 5}
+    assert who_went_silent({"transcript": [odd_role, _hang_up(130)]}) is None
+
+
+def test_two_sides_finishing_at_the_same_moment_give_no_side() -> None:
+    caller, agent = _line("user", 1, 5), _line("assistant", 2, 5)
+    assert who_went_silent({"transcript": [caller, agent, _hang_up(130)]}) is None
+    assert who_went_silent({"transcript": [agent, caller, _hang_up(130)]}) is None
 
 
 def test_a_transcript_that_cannot_say_gives_no_side() -> None:

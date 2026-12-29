@@ -65,7 +65,7 @@ def conversation_turns(sim: dict[str, Any]) -> list[dict[str, Any]]:
     for message in _messages(sim):
         role = message.get("role")
         content = message.get("content")
-        if role in _SPOKEN_ROLES and isinstance(content, str):
+        if isinstance(role, str) and role in _SPOKEN_ROLES and isinstance(content, str):
             turns.append(
                 {
                     "index": len(turns),
@@ -84,7 +84,8 @@ def who_went_silent(sim: dict[str, Any]) -> SilentSide | None:
 
     It is the side that didn't finish the last line before the caller was asked to hang
     up. A line the caller says once asked doesn't count, and neither does one with no
-    words. A line Coval gives no end for counts from its start.
+    words. A line Coval gives no end for counts from its start. Two sides finishing at
+    the same moment can't say.
     """
     asked_at = [
         offset
@@ -104,5 +105,8 @@ def who_went_silent(sim: dict[str, Any]) -> SilentSide | None:
     ]
     if not finished:
         return None
-    _, last_speaker = max(finished, key=lambda line: line[0])
-    return SilentSide.AGENT if last_speaker == "user" else SilentSide.CALLER
+    latest = max(at for at, _ in finished)
+    last_speakers = {role for at, role in finished if at == latest}
+    if len(last_speakers) > 1:
+        return None
+    return SilentSide.AGENT if "user" in last_speakers else SilentSide.CALLER
