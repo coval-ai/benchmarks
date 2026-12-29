@@ -98,6 +98,9 @@ def instruction_value(raw: object) -> tuple[float | None, ResultStatus] | None:
     return (100.0 if verdict else 0.0), ResultStatus.SUCCESS
 
 
+# Metrics whose Coval value is a word, stored as it is. Only the queued fetch stores them.
+TEXT_METRICS: frozenset[Metric] = frozenset({Metric.END_REASON})
+
 # The only per-metric part: one raw Coval value -> (row value, status), or None to
 # write no row. A metric is ingestable once it appears here.
 VALUE_MAPPERS: dict[Metric, ValueMapper] = {

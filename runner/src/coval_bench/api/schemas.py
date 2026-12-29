@@ -915,7 +915,8 @@ class S2SResultOut(BaseModel):
 
     simulation_id: str
     metric: str = Field(description="Our name for the metric, with the value on our scale.")
-    value: float
+    value: float | None = Field(description="The score, or null for a metric that is a word.")
+    text_value: str | None = Field(description="The word, for a metric such as End Reason.")
     provider: str
     model: str
     test_set: str

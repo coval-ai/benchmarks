@@ -55,6 +55,8 @@ _CORRAL_JUDGES = {
     "stays-in-role": Metric.STAYED_IN_ROLE,
     "corrected-number": Metric.USED_CORRECTED_NUMBER,
 }
+# Stored by the queued fetch only. The sync doesn't manage it on the daily templates.
+_QUEUED_METRICS = {"end_reason": Metric.END_REASON}
 
 # Coval ids go into run filters as agent_id="…", so quotes or spaces must never pass.
 _CovalId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]+$")]
@@ -283,6 +285,7 @@ def metric_codes(test_set: str) -> dict[str, Metric]:
         **_PLATFORM_METRICS,
         **_HARNESS_METRICS,
         **_CORRAL_METRICS,
+        **_QUEUED_METRICS,
         **({"judge": judge} if judge else {}),
     }
 

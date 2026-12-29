@@ -38,6 +38,7 @@ def test_metric_values_match_stored_strings() -> None:
         "WorkflowAdherence",
         "CharacterErrorRate",
         "ToolCallCount",
+        "EndReason",
         "InterruptionCueLanded",
         "InterruptionYielded",
         "BackchannelContinued",
@@ -70,6 +71,7 @@ def test_units_match_stored_strings() -> None:
         Metric.JUDGE_JEV: "percent",
         Metric.CHARACTER_ERROR_RATE: "percent",
         Metric.TOOL_CALL_COUNT: "count",
+        Metric.END_REASON: "category",
         Metric.INTERRUPTION_CUE_LANDED: "count",
         Metric.INTERRUPTION_YIELDED: "percent",
         Metric.BACKCHANNEL_CONTINUED: "percent",
@@ -112,7 +114,7 @@ def test_metric_directions() -> None:
     # Call Count has a right answer per test case and Cue Landed is a validity gate,
     # so neither has a direction. Every other metric is a latency/error measure:
     # lower is better.
-    undirected = {Metric.TOOL_CALL_COUNT, Metric.INTERRUPTION_CUE_LANDED}
+    undirected = {Metric.TOOL_CALL_COUNT, Metric.INTERRUPTION_CUE_LANDED, Metric.END_REASON}
     assert all(METRIC_SPECS[m].direction is None for m in undirected)
     higher_is_better = {
         Metric.INSTRUCTION_FOLLOWING,
