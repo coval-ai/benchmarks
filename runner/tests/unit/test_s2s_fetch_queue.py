@@ -74,9 +74,18 @@ def _simulation(simulation_id: str, started_at: datetime) -> Simulation:
     )
 
 
-def _coval(metrics: dict[str, list[dict[str, Any]]]) -> httpx.AsyncClient:
+def _coval(
+    metrics: dict[str, list[dict[str, Any]]],
+    transcripts: dict[str, list[dict[str, Any]]] | None = None,
+) -> httpx.AsyncClient:
     def handler(request: httpx.Request) -> httpx.Response:
         simulation_id = request.url.path.split("/")[2]
+        if not request.url.path.endswith("/metrics"):
+            if transcripts is None or simulation_id not in transcripts:
+                return httpx.Response(500)
+            return httpx.Response(
+                200, json={"simulation": {"transcript": transcripts[simulation_id]}}
+            )
         if simulation_id not in metrics:
             return httpx.Response(404)
         return httpx.Response(200, json={"metrics": metrics[simulation_id]})
@@ -447,12 +456,135 @@ async def test_a_call_that_fails_after_some_scores_landed_loses_them(
     async with coval:
         await fetch_queued(pool, coval, NOW, NAMES)
         stored, _ = _state(fetch_pg)
-        await mark_failed(pool, "sim-failed", "went_silent")
+        await mark_failed(pool, "sim-failed", "relay_broke")
         await fetch_queued(pool, coval, NOW, NAMES)
     await pool.close()
 
     assert [row[0] for row in stored] == ["sim-failed"]
     assert _state(fetch_pg) == ([], [])
+
+
+CALLER_SPOKE_LAST = [
+    {"role": "assistant", "content": "Your name?", "start_offset": 1, "end_offset": 3},
+    {"role": "user", "content": "Oscar Frost.", "start_offset": 4, "end_offset": 6},
+    {"role": "tool", "name": "end_conversation", "content": "{}", "start_offset": 126},
+]
+AGENT_SPOKE_LAST = [
+    {"role": "user", "content": "Oscar Frost.", "start_offset": 1, "end_offset": 3},
+    {"role": "assistant", "content": "Your number?", "start_offset": 4, "end_offset": 6},
+    {"role": "tool", "name": "end_conversation", "content": "{}", "start_offset": 126},
+]
+
+
+@pytest.mark.parametrize("label", ["went_silent", "agent_went_silent", "caller_went_silent"])
+async def test_a_silent_call_is_scored_when_the_agent_stopped_talking(
+    fetch_pg: psycopg.Connection[Any], label: str
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-silent", NOW - timedelta(hours=2)))
+    await mark_failed(pool, "sim-silent", label)
+    coval = _coval(
+        {"sim-silent": [{"metric_id": "m-judge", "value": 0.75}]},
+        {"sim-silent": CALLER_SPOKE_LAST},
+    )
+
+    async with coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+
+    results, queue = _state(fetch_pg)
+    assert [(row[0], row[2]) for row in results] == [("sim-silent", 75.0)]
+    assert queue == []
+
+
+@pytest.mark.parametrize("label", ["went_silent", "agent_went_silent", "caller_went_silent"])
+async def test_a_silent_call_leaves_without_scores_when_the_caller_stopped_talking(
+    fetch_pg: psycopg.Connection[Any], label: str
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-silent", NOW - timedelta(hours=2)))
+    await mark_failed(pool, "sim-silent", label)
+    coval = _coval(
+        {"sim-silent": [{"metric_id": "m-judge", "value": 0.75}]},
+        {"sim-silent": AGENT_SPOKE_LAST},
+    )
+
+    with capture_logs() as logs:
+        async with coval:
+            await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+
+    assert _state(fetch_pg) == ([], [])
+    (left,) = [log for log in logs if log["event"] == "s2s_fetch_gave_up"]
+    assert (left["outcome"], left["failure"]) == ("caller_went_silent", label)
+
+
+async def test_a_silent_call_waits_while_coval_cannot_give_its_transcript(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-silent", NOW - timedelta(hours=2)))
+    await mark_failed(pool, "sim-silent", "went_silent")
+    coval = _coval({"sim-silent": [{"metric_id": "m-judge", "value": 0.75}]})
+
+    with capture_logs() as logs:
+        async with coval:
+            await fetch_queued(pool, coval, NOW, NAMES)
+            waiting = _state(fetch_pg)
+            await fetch_queued(pool, coval, NOW + timedelta(days=1), NAMES)
+    await pool.close()
+
+    assert waiting == ([], [("sim-silent",)])
+    assert _state(fetch_pg) == ([], [])
+    (left,) = [log for log in logs if log["event"] == "s2s_fetch_gave_up"]
+    assert left["outcome"] == "call_failed_in_corral"
+
+
+async def test_a_silent_call_waits_while_its_transcript_cannot_say_who_went_silent(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-silent", NOW - timedelta(hours=2)))
+    await mark_failed(pool, "sim-silent", "went_silent")
+    coval = _coval(
+        {"sim-silent": [{"metric_id": "m-judge", "value": 0.75}]},
+        {"sim-silent": CALLER_SPOKE_LAST[:2]},
+    )
+
+    async with coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+        waiting = _state(fetch_pg)
+        await fetch_queued(pool, coval, NOW + timedelta(days=1), NAMES)
+    await pool.close()
+
+    assert waiting == ([], [("sim-silent",)])
+    assert _state(fetch_pg) == ([], [])
+
+
+async def test_a_call_that_failed_another_way_leaves_without_asking_for_its_transcript(
+    fetch_pg: psycopg.Connection[Any],
+) -> None:
+    _migrate(fetch_pg)
+    pool = await open_pool(fetch_pg)
+    await enqueue(pool, _simulation("sim-broke", NOW - timedelta(hours=2)))
+    await mark_failed(pool, "sim-broke", "relay_broke")
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        return httpx.Response(500)
+
+    coval = httpx.AsyncClient(base_url="https://coval.test", transport=httpx.MockTransport(handler))
+    async with coval:
+        await fetch_queued(pool, coval, NOW, NAMES)
+    await pool.close()
+
+    assert _state(fetch_pg) == ([], [])
+    assert asked == []
 
 
 async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
@@ -475,8 +607,8 @@ async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
     for simulation_id, (test_set, started_at) in queued.items():
         simulation = _simulation(simulation_id, started_at)
         await enqueue(pool, simulation.model_copy(update={"test_set": test_set}))
-    await mark_failed(pool, "sim-failed", "went_silent")
-    await mark_failed(pool, "sim-not-queued", "went_silent")
+    await mark_failed(pool, "sim-failed", "relay_broke")
+    await mark_failed(pool, "sim-not-queued", "relay_broke")
     coval = _coval(
         {
             "sim-stored": [{"metric_id": "m-judge", "value": "YES"}],
@@ -517,7 +649,7 @@ async def test_each_simulation_leaving_is_logged_and_counted_with_how_it_ended(
     assert queue == [("sim-waiting",)]
     assert "sim-failed" not in {row[0] for row in results}
     (failed,) = [log for log in logs if log.get("simulation_id") == "sim-failed"]
-    assert failed["failure"] == "went_silent"
+    assert failed["failure"] == "relay_broke"
     gave_up = {
         log["simulation_id"]: (log["outcome"], log["model"], log["test_set"])
         for log in logs
