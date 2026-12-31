@@ -164,7 +164,7 @@ wheels = [
 
 [[package]]
 name = "cartesia"
-version = "5.7.0"
+version = "5.8.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -174,9 +174,9 @@ dependencies = [
     { name = "sniffio" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/94/31/8c8207c8849a1db4a6fcc139f93e9dd45776eccc4207b352f500514cd07f/cartesia-5.7.0.tar.gz", hash = "sha256:b744b17a384469479d327c5792252985b5d90efbf59f890f3c2027fb2be615ce", size = 419608, upload-time = "2026-12-17T22:58:42.581Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/8e/2dc4c1330e19a4287df0784df07754aef349ddd4d9b6d97ba128822dbb95/cartesia-5.8.0.tar.gz", hash = "sha256:348a5c8ba9dfcf6a73e39589289af3b121a8b5b78582722f284171b24a207e97", size = 422525, upload-time = "2026-12-20T01:25:02.209Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6b/64/facf17cac99f14ef2d5dc533d8855a362c3ab611a990b92600aee27f754e/cartesia-5.7.0-py3-none-any.whl", hash = "sha256:1fb46fe76cd33463818dbdf89173333826ba67659ed36551aa1126842f120b84", size = 366090, upload-time = "2026-12-17T22:58:43.914Z" },
+    { url = "https://files.pythonhosted.org/packages/88/c0/06d54a49deeffb7e275792a24efa496d1b815c6de78d0460ff6514e62e1a/cartesia-5.8.0-py3-none-any.whl", hash = "sha256:929fb7b879ca8c3237a3584c5afbc6161a0a2253045b3a53f34ad02c6c5f4c47", size = 368788, upload-time = "2026-12-20T01:25:03.838Z" },
 ]
 
 [[package]]
@@ -238,7 +238,7 @@ wheels = [
 
 [[package]]
 name = "clerk-backend-api"
-version = "7.2.0"
+version = "7.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cryptography" },
@@ -247,9 +247,9 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyjwt" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5e/e4/b711162ffe86b115351d07311be631315bcb3afda9c203287ac4330cf907/clerk_backend_api-7.2.0.tar.gz", hash = "sha256:fca3eb128df3d3a20c7d042d19985a1f36b0384a8379e05a1ac185b4a0c02afb", size = 356015, upload-time = "2026-11-30T22:02:37.096Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1f/fd/ef2a4b93e0a78cd53aed68c419b4a4a54c545e53e5bf29fa94bd2ae54c79/clerk_backend_api-7.3.0.tar.gz", hash = "sha256:b90a9fb0c746b9f08a8c5ef46716b739d3596b05d67ebc3068eaf45594de5fa3", size = 361436, upload-time = "2026-12-18T18:15:32.842Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/46/3c/7e919e0ad33cb165c91c32d5fde76ece35879e3881a9f5afec2e58343e35/clerk_backend_api-7.2.0-py3-none-any.whl", hash = "sha256:e09c25ee5f44a75d60d6b7d751b865ba8d656c6c697f3651d8fbda1549679ff7", size = 740716, upload-time = "2026-11-30T22:02:35.608Z" },
+    { url = "https://files.pythonhosted.org/packages/d6/24/2243326a25dca3e26f261fb6a9328fbe22fd47306dd0fe053c05b8e53f2f/clerk_backend_api-7.3.0-py3-none-any.whl", hash = "sha256:0f7e5f4eb76529e68ac230e0ca4e4c8a1fe122a08a20dfdfdc736656556177ff", size = 747400, upload-time = "2026-12-18T18:15:31.399Z" },
 ]
 
 [[package]]
@@ -481,7 +481,7 @@ wheels = [
 
 [[package]]
 name = "fastapi"
-version = "0.168.3"
+version = "0.168.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "annotated-doc" },
@@ -492,9 +492,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "typing-inspection" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/10/90/26e35edac22d795c259f9c54dc97c28a08b53ec03c35225bfc5426974341/fastapi-0.168.3.tar.gz", hash = "sha256:cf94ae7ed632d1aefcd67c57367eef87550e553be913298775648f731fcc6c02", size = 569014, upload-time = "2026-12-17T21:44:07.009Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/22/6c/d99381b3fdd5762e1bde4242d4a1e104be4c5914f0f1d2acd841febc50ab/fastapi-0.168.4.tar.gz", hash = "sha256:20f79c987662b83fffef28c71b4893335f5019638e05ab99d9da7c836bed107a", size = 569264, upload-time = "2026-12-21T14:34:56.817Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5e/96/f77bb3a0a3fdaa6877bbe4cebf2b9792e495a267c3ded1483fe73f296b58/fastapi-0.168.3-py3-none-any.whl", hash = "sha256:8e53f25ff06f116f30b2478938bce798b8456b2c0ae0d3ef91939ae423226fcb", size = 165471, upload-time = "2026-12-17T21:44:05.508Z" },
+    { url = "https://files.pythonhosted.org/packages/39/36/29dcafbb49f78f9aa9b421c2f3594de4490cff8e69edeb464cdf4ce4b2ae/fastapi-0.168.4-py3-none-any.whl", hash = "sha256:93a769d406576581ac037d6f4b6a16f065b6a010f4749175a11a20506cafaf66", size = 165487, upload-time = "2026-12-21T14:34:55.367Z" },
 ]
 
 [[package]]
@@ -1256,7 +1256,7 @@ wheels = [
 
 [[package]]
 name = "openai"
-version = "3.73.0"
+version = "3.76.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
@@ -1266,9 +1266,9 @@ dependencies = [
     { name = "sniffio" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/ba/88/3138c2db3953c0cc5aed8f0a06102221aae2d63f03a99774f87a0caee8ae/openai-3.73.0.tar.gz", hash = "sha256:3ac176dc3035b6e89221285916e27443fb0418ea8f3576eb662dc46886024da6", size = 2681907, upload-time = "2026-12-18T03:38:44.157Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b5/6e/ef3676470109552dd10d01c767ac68cb1cdcf8cef4c0ec08509b9920d43c/openai-3.76.1.tar.gz", hash = "sha256:04d08c01d7ed55cee7adb92476b4832f17f153e361acd8c7beb7f719cde89201", size = 2804357, upload-time = "2026-12-23T03:13:13.377Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d3/0d/ec5ab29d5ad93c863c8b3f29b0e1935accb322667725d5de80ea2eb174f6/openai-3.73.0-py3-none-any.whl", hash = "sha256:5c9aa0ee3dc8c98c69ffd296dd40b9b69dea4473f4443d741829b9b84d71410e", size = 2739150, upload-time = "2026-12-18T03:38:41.702Z" },
+    { url = "https://files.pythonhosted.org/packages/f3/61/ece77de9ae7836ad65189d32c01ad19cb646e65fb3255d77ba7e7c919796/openai-3.76.1-py3-none-any.whl", hash = "sha256:7f19d5b371e35f9b95d78b1c2102ce50081dae78ff322d920bdc5b1a9de25eb8", size = 2812457, upload-time = "2026-12-23T03:13:11.474Z" },
 ]
 
 [[package]]
@@ -1494,7 +1494,7 @@ wheels = [
 
 [[package]]
 name = "posthog"
-version = "8.18.0"
+version = "8.20.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "distro" },
@@ -1502,9 +1502,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cc/15/e041786609ae7b9c3db556a17eecd2a70f7c78ebe78e2a2c8cdd628a84ce/posthog-8.18.0.tar.gz", hash = "sha256:84270cacb85635216c881140861d52cc90de4f8d1df15d1c8f039d800e78e817", size = 607862, upload-time = "2026-12-18T09:04:30.394Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/36/74/cafed6cf92a885d1e607ab4a067068f815317c0cc413de988ed9811a4bd0/posthog-8.20.1.tar.gz", hash = "sha256:51ce0a671af16a80f0b99f03f86069df9b819adc5bb19dc56300162a4ff8dd37", size = 620755, upload-time = "2026-12-21T16:19:25.713Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f9/99/9568055b4763de96f90ef7393ef12564096daa0852cc77aade13e11e9ee3/posthog-8.18.0-py3-none-any.whl", hash = "sha256:0d15c26745d3a7771de11f0b5cc63c016b7344c3c6a64d7dc5ef450b4a94af0e", size = 692247, upload-time = "2026-12-18T09:04:28.819Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/6c/9acd927d8eab63fe52f1fa00dbc2a258d4c66e7fc4e5c5c9ed305a277350/posthog-8.20.1-py3-none-any.whl", hash = "sha256:683a0719f8d0933bf843db393a552f1466f05ff6ba60fb9b668dca15494ea0f5", size = 705365, upload-time = "2026-12-21T16:19:24.206Z" },
 ]
 
 [[package]]
